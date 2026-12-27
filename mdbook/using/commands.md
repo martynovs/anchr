@@ -14,7 +14,3 @@ Exit codes: `0` clean, `1` findings or evidence failures, `2` usage, config, or 
 #### `cli.junit-paths`
 
 `--junit` accepts explicit file paths, directories (recursively loading all `.xml` files), or globs anywhere on disk across `evidence`, `report`, `preview`, and `mdbook`.
-
-#### `cli.mdbook`
-
-`anchr mdbook` implements the mdBook preprocessor protocol (`supports html` and stdin/stdout JSON chapter transformation) for both `sections` and `items` schemas.
