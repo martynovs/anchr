@@ -1,0 +1,6 @@
+{
+  "name": "anchr",
+  "styles": {
+    "customCss": "./viewer.css"
+  }
+}

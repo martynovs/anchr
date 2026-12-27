@@ -100,11 +100,13 @@ large-files:
             | awk '{printf "  %6s lines  %7.1f KB  %s\n",$1,$2/1024,$3}'
     fi
 
-# Validate architecture/*.c4 with LikeC4 and update Mermaid blocks in mdbook/architecture.md
-# (`just architecture ui` starts the interactive LikeC4 viewer; `just architecture check` verifies freshness).
+# Validate architecture/*.c4 with LikeC4 and update Mermaid blocks in mdbook/architecture.md.
+# Modes: `just architecture` (update), `check` (verify freshness), `ui` (live viewer), `build` (static UI).
 architecture mode="":
     #!/usr/bin/env bash
     set -euo pipefail
+    [ -z "{{ mode }}" ] || [ "{{ mode }}" = check ] || [ "{{ mode }}" = ui ] || [ "{{ mode }}" = build ] \
+        || { echo "use: just architecture [check|ui|build]" >&2; exit 1; }
     if likec4 --version >/dev/null 2>&1; then
         likec4_cmd=(likec4)
     else
@@ -112,6 +114,10 @@ architecture mode="":
     fi
     if [ "{{ mode }}" = "ui" ]; then
         exec "${likec4_cmd[@]}" start --no-use-dot architecture
+    fi
+    if [ "{{ mode }}" = "build" ]; then
+        rm -rf tmp/architecture-ui
+        exec "${likec4_cmd[@]}" build --no-use-dot --no-build-webcomponent architecture -o tmp/architecture-ui
     fi
     "${likec4_cmd[@]}" validate architecture
     rm -rf tmp/architecture && mkdir -p tmp/architecture
