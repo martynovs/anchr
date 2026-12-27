@@ -22,7 +22,12 @@ mod tests {
 
     #[test]
     fn dotted_lowercase_ids_are_valid() {
-        for id in ["a", "gate.junit", "account.open-cap.funded-refused", "a1.b-2"] {
+        for id in [
+            "a",
+            "gate.junit",
+            "account.open-cap.funded-refused",
+            "a1.b-2",
+        ] {
             assert!(is_valid(id), "{id}");
         }
     }
