@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="nextest-run" tests="7" skipped="1" failures="1" errors="0" uuid="7f5a6b53-d9bf-45c4-ac8c-3122bc12ea2e" timestamp="2026-12-27T10:27:58.435+03:00" time="0.013">
+    <testsuite name="ruex-a::integration" tests="7" skipped="1" errors="0" failures="1">
+        <testcase name="probe::ignored" classname="ruex-a::integration" time="0.000">
+            <skipped message="Skipped: test does not match the run-ignored option"/>
+        </testcase>
+        <testcase name="probe::nested::deep" classname="ruex-a::integration" timestamp="2026-12-27T10:27:58.436+03:00" time="0.009"/>
+        <testcase name="probe::kept" classname="ruex-a::integration" timestamp="2026-12-27T10:27:58.436+03:00" time="0.009"/>
+        <testcase name="root_case" classname="ruex-a::integration" timestamp="2026-12-27T10:27:58.436+03:00" time="0.009"/>
+        <testcase name="sub::in_sub" classname="ruex-a::integration" timestamp="2026-12-27T10:27:58.436+03:00" time="0.009"/>
+        <testcase name="sub::leaf::in_leaf" classname="ruex-a::integration" timestamp="2026-12-27T10:27:58.436+03:00" time="0.011"/>
+        <testcase name="probe::failing" classname="ruex-a::integration" timestamp="2026-12-27T10:27:58.436+03:00" time="0.011">
+            <failure message="thread &apos;probe::failing&apos; (2139427545) panicked at tests/probe.rs:8:5" type="test failure with exit code 101">thread &apos;probe::failing&apos; (2139427545) panicked at tests/probe.rs:8:5:
+no
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace</failure>
+            <system-out>
+running 1 test
+test probe::failing ... FAILED
+
+failures:
+
+failures:
+    probe::failing
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+</system-out>
+            <system-err>
+thread &apos;probe::failing&apos; (2139427545) panicked at tests/probe.rs:8:5:
+no
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+</system-err>
+        </testcase>
+    </testsuite>
+</testsuites>
