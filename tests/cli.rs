@@ -1,7 +1,4 @@
-//! End to end: the built binary on a project whose Rust tests and nextest JUnit are real.
-//!
-//! The fixture crate in `tests/fixtures/rust-project` was run with `cargo nextest run`, and its
-//! `junit.xml` is what nextest wrote. A test is "deleted" by dropping its case from that file.
+//! End to end: the built binary on a full-stack fixture project with real nextest and bun JUnit.
 
 use std::fs;
 use std::path::Path;
@@ -9,8 +6,8 @@ use std::process::Command;
 
 use tempfile::TempDir;
 
-const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/rust-project");
-const CONFIG: &str = "pages = [\"docs/*.md\"]\nbaseline = \"baseline.txt\"\n\n[[source]]\nadapter = \"rust\"\nglobs = [\"src/**/*.rs\", \"tests/**/*.rs\"]\n";
+const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/project");
+const CONFIG: &str = "pages = [\"docs/req.md\"]\nbaseline = \"baseline.txt\"\n\n[[source]]\nadapter = \"rust\"\nglobs = [\"src/**/*.rs\", \"tests/**/*.rs\"]\n";
 
 struct Run {
     code: i32,
@@ -35,6 +32,12 @@ impl Project {
             "r[gate.junit]\nThe gate writes a JUnit.\n\nr[gate.other]\nAnother.\n\nr[suite]\nA suite.\n\nr[suite.one]\nCase one.\n\nr[suite.two]\nCase two.\n",
         );
         project
+    }
+
+    fn from_fixture() -> Self {
+        let dir = TempDir::new().unwrap();
+        copy(Path::new(FIXTURE), dir.path());
+        Self { dir }
     }
 
     fn write(&self, path: &str, text: &str) {
@@ -328,8 +331,10 @@ fn marker_inside_a_string_literal_is_no_marker() {
 #[test]
 fn duplicate_id_across_two_pages_fails_check() {
     let project = Project::new();
+    project.write("anchr.toml", &CONFIG.replace("docs/req.md", "docs/*.md"));
     baseline_all(&project);
     project.write("docs/z-more.md", "r[gate.other]\nAgain.\n");
+    fs::remove_file(project.dir.path().join("docs/requirements.md")).unwrap();
     let run = project.anchr(&["check"]);
     assert_eq!(run.code, 1);
     assert_eq!(
@@ -446,7 +451,7 @@ fn baseline_command_writes_a_grown_list_as_well() {
 #[test]
 fn a_glob_that_matches_nothing_is_a_usage_error_not_a_pass() {
     let project = Project::new();
-    project.write("anchr.toml", &CONFIG.replace("docs/*.md", "docz/*.md"));
+    project.write("anchr.toml", &CONFIG.replace("docs/req.md", "docz/*.md"));
     let run = project.anchr(&["check"]);
     assert_eq!(run.code, 2);
     assert!(
@@ -803,21 +808,21 @@ fn baseline_command_reports_error_when_target_is_read_only() {
 
 #[test]
 fn fullstack_fixture_links_backend_frontend_specs_models_and_scripts() {
-    let project = Project::new();
+    let project = Project::from_fixture();
     project.link("tests/probe.rs", "kept", "backend.kept");
     project.link("src/lib.rs", "unit_in_lib", "backend.unit");
 
-    let check = project.anchr(&["check", "--config", "anchr-fullstack.toml"]);
+    let check = project.anchr(&["check"]);
     assert_eq!(check.code, 0, "{}{}", check.out, check.err);
 
-    let ev = project.anchr(&["evidence", "--config", "anchr-fullstack.toml"]);
+    let ev = project.anchr(&["evidence"]);
     assert_eq!(ev.code, 0, "{}{}", ev.out, ev.err);
     assert_eq!(
         ev.out.trim(),
         "satisfied 5, failed 0, no-evidence 0, not-evaluated 0, recorded 7, unlinked 0"
     );
 
-    let rep = project.anchr(&["report", "--json", "--config", "anchr-fullstack.toml"]);
+    let rep = project.anchr(&["report", "--json"]);
     assert_eq!(rep.code, 0, "{}{}", rep.out, rep.err);
     let json: serde_json::Value = serde_json::from_str(&rep.out).unwrap();
     assert_eq!(json["counts"]["satisfied"], 5);
@@ -825,13 +830,7 @@ fn fullstack_fixture_links_backend_frontend_specs_models_and_scripts() {
     assert_eq!(json["counts"]["unlinked"], 0);
 
     // `anchr preview` writes standalone HTML with status badges and test links.
-    let prev = project.anchr(&[
-        "preview",
-        "--config",
-        "anchr-fullstack.toml",
-        "--out",
-        "out/preview.html",
-    ]);
+    let prev = project.anchr(&["preview", "--out", "out/preview.html"]);
     assert_eq!(prev.code, 0, "{}{}", prev.out, prev.err);
     assert!(prev.out.contains("preview: wrote out/preview.html"));
     let html = project.read("out/preview.html");
@@ -840,7 +839,7 @@ fn fullstack_fixture_links_backend_frontend_specs_models_and_scripts() {
     assert!(html.contains("backend.kept"), "{html}");
     assert!(html.contains("tests/probe.rs"), "{html}");
 
-    let stdout_prev = project.anchr(&["preview", "--config", "anchr-fullstack.toml"]);
+    let stdout_prev = project.anchr(&["preview"]);
     assert_eq!(
         stdout_prev.code, 0,
         "{}{}",
@@ -851,7 +850,7 @@ fn fullstack_fixture_links_backend_frontend_specs_models_and_scripts() {
 
 #[test]
 fn mdbook_preprocessor_supports_html_and_transforms_chapters() {
-    let project = Project::new();
+    let project = Project::from_fixture();
     project.link("tests/probe.rs", "kept", "backend.kept");
     project.link("src/lib.rs", "unit_in_lib", "backend.unit");
 
@@ -859,7 +858,7 @@ fn mdbook_preprocessor_supports_html_and_transforms_chapters() {
     assert_eq!(project.anchr(&["mdbook", "supports", "pdf"]).code, 1);
 
     let root = project.dir.path().to_str().unwrap();
-    let content = project.read("docs/fullstack/requirements.md");
+    let content = project.read("docs/requirements.md");
     let payload = serde_json::json!([
         {
             "root": root,
@@ -867,7 +866,7 @@ fn mdbook_preprocessor_supports_html_and_transforms_chapters() {
             "config": {
                 "preprocessor": {
                     "anchr": {
-                        "config": "anchr-fullstack.toml",
+                        "config": "anchr.toml",
                         "junit": ["junit.xml", "ui/junit-bun.xml", "ui/junit-playwright.xml"]
                     }
                 }

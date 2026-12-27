@@ -1,4 +1,4 @@
-pages = ["docs/fullstack/*.md"]
+pages = ["docs/requirements.md"]
 baseline = "baseline.txt"
 junit = ["junit.xml", "ui/junit-bun.xml", "ui/junit-playwright.xml"]
 

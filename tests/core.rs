@@ -398,7 +398,7 @@ fn check_collect_pages_and_rules() {
 
 // --- junit ---
 
-const NEXTEST: &str = include_str!("fixtures/rust-project/junit.xml");
+const NEXTEST: &str = include_str!("fixtures/project/junit.xml");
 const INT: &str = "ruex-a::integration";
 
 fn parse_junit(xml: &str) -> Junit {
