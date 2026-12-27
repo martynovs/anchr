@@ -256,6 +256,13 @@ mod tests {
     }
 
     #[test]
+    fn raw_string_may_start_a_line_or_follow_a_byte_prefix() {
+        assert!(comments("r\"// r[verify a]\"").is_empty());
+        assert!(comments("b\"x\"; br\"// r[verify a]\"").is_empty());
+        assert_eq!(comments("let for_r = 1; // k"), ["k"]);
+    }
+
+    #[test]
     fn blank_line_has_no_comment() {
         assert_eq!(one("\n"), Line::default());
     }

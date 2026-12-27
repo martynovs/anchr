@@ -472,6 +472,14 @@ mod tests {
     }
 
     #[test]
+    fn restricted_visibility_and_extern_qualifiers_do_not_hide_the_fn() {
+        let text = "// r[verify a]\n#[test]\npub(in crate::m) fn one() {}\n// r[verify b]\n#[test]\npub unsafe extern \"C\" fn two() {}\n";
+        let (links, findings) = scan_test(text);
+        assert_eq!(links, [link("a", "p::t one"), link("b", "p::t two")]);
+        assert!(findings.is_empty(), "{findings:?}");
+    }
+
+    #[test]
     fn file_in_no_target_is_a_finding_only_when_it_holds_a_marker() {
         let no_marker = scan_at("src/stray.rs", "#[test]\nfn case() {}\n", &defaults());
         assert!(no_marker.1.is_empty());

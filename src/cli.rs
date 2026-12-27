@@ -65,13 +65,13 @@ where
     let cli = match Cli::try_parse_from(args) {
         Ok(cli) => cli,
         Err(e) => {
-            let code = u8::from(e.use_stderr());
-            let _ = if e.use_stderr() {
+            let usage_error = e.use_stderr();
+            let _ = if usage_error {
                 write!(err, "{e}")
             } else {
                 write!(out, "{e}")
             };
-            return if code == 0 { 0 } else { 2 };
+            return if usage_error { 2 } else { 0 };
         }
     };
     match execute(&cli, out) {

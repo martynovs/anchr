@@ -319,7 +319,7 @@ fn marker_inside_a_string_literal_is_no_marker() {
     baseline_all(&project);
     project.write(
         "tests/probe.rs",
-        "const S: &str = \"// r[verify gate.junit]\";\n#[test]\nfn kept() {}\n",
+        "const S: &str = \"\n// r[verify gate.junit]\n\";\n#[test]\nfn kept() {}\n",
     );
     let run = project.anchr(&["check"]);
     assert_eq!(run.code, 0, "{}{}", run.out, run.err);
@@ -477,4 +477,40 @@ fn config_flag_names_another_config_and_its_directory_is_the_root() {
     let config = project.dir.path().join("anchr.toml");
     let run = elsewhere.anchr(&["check", "--config", config.to_str().unwrap()]);
     assert_eq!(run.code, 0, "{}{}", run.out, run.err);
+}
+
+#[test]
+fn baseline_command_creates_the_directory_of_the_baseline() {
+    let project = Project::new();
+    project.write(
+        "anchr.toml",
+        &CONFIG.replace("baseline.txt", "just/anchr/baseline.txt"),
+    );
+    assert_eq!(project.anchr(&["baseline"]).code, 0);
+    assert_eq!(
+        project.read("just/anchr/baseline.txt"),
+        "gate.junit\ngate.other\nsuite.one\nsuite.two\n"
+    );
+}
+
+#[test]
+fn junit_globs_that_match_nothing_fail_evidence_and_leave_report_unevaluated() {
+    let project = Project::new();
+    project.link("tests/probe.rs", "kept", "gate.junit");
+    project.write(
+        "anchr.toml",
+        &format!("junit = [\"target/**/junit.xml\"]\n{CONFIG}"),
+    );
+    let evidence = project.anchr(&["evidence"]);
+    assert_eq!(evidence.code, 2, "{}{}", evidence.out, evidence.err);
+    assert!(
+        evidence
+            .err
+            .contains("glob `target/**/junit.xml` matches no file"),
+        "{}",
+        evidence.err
+    );
+    let report = project.anchr(&["report"]);
+    assert_eq!(report.code, 0, "{}{}", report.out, report.err);
+    assert!(report.out.contains("not-evaluated 1"), "{}", report.out);
 }

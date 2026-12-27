@@ -283,6 +283,22 @@ mod tests {
     }
 
     #[test]
+    fn case_outside_any_suite_is_named_by_its_classname() {
+        let xml = r#"<testsuites><testcase name="t" classname="loose"/></testsuites>"#;
+        assert_eq!(
+            junit(xml).lookup("loose", "t"),
+            Lookup::Ran(Outcome::Passed)
+        );
+    }
+
+    #[test]
+    fn failure_beats_skipped_and_neither_counts_outside_a_case() {
+        let xml = r#"<testsuites><testsuite name="s"><failure/><skipped/>
+            <testcase name="t"><failure/><skipped/></testcase></testsuite></testsuites>"#;
+        assert_eq!(junit(xml).lookup("s", "t"), Lookup::Ran(Outcome::Failed));
+    }
+
+    #[test]
     fn empty_run_is_valid_junit() {
         let junit = junit(r#"<testsuites name="nextest-run" tests="0"></testsuites>"#);
         assert!(junit.malformed.is_empty());

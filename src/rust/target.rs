@@ -358,6 +358,55 @@ mod tests {
     }
 
     #[test]
+    fn declared_library_and_binary_paths_are_followed() {
+        let dir = project(&[
+            (
+                "Cargo.toml",
+                "[package]\nname = \"p\"\nautobins = false\n\n[lib]\npath = \"src/core.rs\"\n\n[[bin]]\nname = \"p\"\n\n[[bin]]\nname = \"tool\"\npath = \"src/tool/main.rs\"\n",
+            ),
+            ("src/core.rs", "mod a;\n"),
+            ("src/a.rs", ""),
+            ("src/main.rs", ""),
+            ("src/tool/main.rs", "mod b;\n"),
+            ("src/tool/b.rs", ""),
+            ("src/bin/ignored.rs", ""),
+        ]);
+        assert_eq!(at(&dir, "src/core.rs"), pair("p", ""));
+        assert_eq!(at(&dir, "src/a.rs"), pair("p", "a"));
+        assert_eq!(at(&dir, "src/main.rs"), pair("p::bin/p", ""));
+        assert_eq!(at(&dir, "src/tool/b.rs"), pair("p::bin/tool", "b"));
+        assert!(at(&dir, "src/bin/ignored.rs").is_err());
+    }
+
+    #[test]
+    fn declared_test_without_a_path_is_read_from_tests_and_discovery_can_be_off() {
+        let dir = project(&[
+            (
+                "Cargo.toml",
+                "[package]\nname = \"p\"\nautotests = false\n\n[[test]]\nname = \"named\"\n",
+            ),
+            ("tests/named.rs", "mod x;\n"),
+            ("tests/x.rs", ""),
+            ("tests/other.rs", ""),
+        ]);
+        assert_eq!(at(&dir, "tests/named.rs"), pair("p::named", ""));
+        assert_eq!(at(&dir, "tests/x.rs"), pair("p::named", "x"));
+        assert!(at(&dir, "tests/other.rs").is_err());
+    }
+
+    #[test]
+    fn discovery_skips_files_that_are_not_rust_and_directories_with_no_main() {
+        let dir = project(&[
+            ("Cargo.toml", "[package]\nname = \"p\"\n"),
+            ("tests/one.rs", "mod helpers;\n"),
+            ("tests/helpers/mod.rs", ""),
+            ("tests/notes.txt", ""),
+        ]);
+        assert_eq!(at(&dir, "tests/helpers/mod.rs"), pair("p::one", "helpers"));
+        assert!(at(&dir, "tests/notes.txt").is_err());
+    }
+
+    #[test]
     fn mod_declaration_is_read_from_code_not_comments_or_strings() {
         let dir = project(&[
             ("Cargo.toml", DECLARED),
