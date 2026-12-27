@@ -16,6 +16,7 @@ This marker is inside a fenced code block and must not be treated as a requireme
 |---|---|---|
 | Backend | `src/`, `tests/` | Rust unit & integration tests (`cargo-nextest`) |
 | Frontend | `ui/tests/`, `ui/e2e/` | `bun test` and Playwright |
+| .NET Worker | `dotnet/` | C# xUnit and NUnit (`dotnet test` JUnit) |
 | API Contract | `contracts/api.tsp` | TypeSpec `op` and `model` declarations |
 | Formal Models | `models/` | Quint invariants and TLA+ / TLC specs |
 | Smoke Scripts | `scripts/` | `.mjs` brace blocks and shell case lines |
@@ -53,6 +54,24 @@ When an active session token expires, the client refreshes the token transparent
 #### `ui.e2e.login`
 
 A user can sign in through the browser login form and reach the authenticated view.
+
+## .NET Worker
+
+#### `dotnet.xunit.balance`
+
+The C# xUnit suite verifies that ledger account balances remain consistent across postings.
+
+#### `dotnet.xunit.theory`
+
+Parameterized xUnit `[Theory]` cases verify that all positive ledger amounts are accepted.
+
+#### `dotnet.nunit.settlement`
+
+The C# NUnit suite verifies that end-of-day settlements complete without discrepancy.
+
+#### `dotnet.nunit.nested`
+
+Nested NUnit test fixtures verify deep audit checks under `SettlementTests+Nested`.
 
 ## API Contract
 

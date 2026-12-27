@@ -12,7 +12,8 @@
 # Adapters
 
 - [Rust](adapters/rust.md)
-- [TypeScript](adapters/typescript.md)
+- [C#](adapters/csharp.md)
+- [JavaScript & TypeScript](adapters/typescript.md)
 - [Recorded Proofs](adapters/recorded.md)
 
 # Reference

@@ -1,10 +1,11 @@
-//! Tests for every source adapter (`rust`, `typescript`, `quint`, `typespec`, `mjs`, `tla`,
-//! `shell`).
+//! Tests for every source adapter (`rust`, `csharp`, `typescript`/JS, `quint`, `typespec`,
+//! `tla`, `shell`).
 
 use std::fs;
 use std::path::Path;
 
-use anchr::adapters::{mjs, quint, rust, shell, tla, typescript, typespec};
+use anchr::adapters::{csharp, quint, rust, shell, tla, typescript, typespec};
+use anchr::config::Adapter;
 use anchr::link::Link;
 use tempfile::TempDir;
 
@@ -383,6 +384,162 @@ fn rust_target_precedence_discovery_and_errors() {
     let _ = at(&dir, "tests/probe.rs").unwrap_err();
 }
 
+// --- C# ---
+
+// r[verify adapter.csharp.links]
+#[test]
+fn csharp_links_xunit_nunit_nested_types_and_namespaces() {
+    let attrs = Adapter::CSharp.default_attributes();
+    let file_scoped = r"
+namespace Ledger.Xunit;
+
+public class AccountTests
+{
+    // r[verify cs.fact]
+    /// Summary doc.
+    [Fact]
+    public void KeepsBalance() {}
+
+    // r[verify cs.theory]
+    /* r[verify cs.theory-two] */
+    [Xunit.Theory]
+    [InlineData(1)]
+    public void ChecksPositive(int n) {}
+
+    // r[verify cs.attr-suffix]
+    [NUnit.Framework.TestAttribute]
+    public void NunitExplicit() {}
+
+    public class Nested
+    {
+        // r[verify cs.nested]
+        [TestCase(1)]
+        public void DeepCase(int n) {}
+    }
+}
+";
+    let (links, findings) = csharp::scan("dotnet/AccountTests.cs", file_scoped, &attrs);
+    assert!(findings.is_empty(), "{findings:?}");
+    let pairs: Vec<(String, String, String)> = links
+        .into_iter()
+        .map(|l| (l.id, l.binary, l.name))
+        .collect();
+    assert_eq!(
+        pairs,
+        [
+            (
+                "cs.fact".into(),
+                "Ledger.Xunit.AccountTests".into(),
+                "KeepsBalance".into()
+            ),
+            (
+                "cs.theory".into(),
+                "Ledger.Xunit.AccountTests".into(),
+                "ChecksPositive".into()
+            ),
+            (
+                "cs.theory-two".into(),
+                "Ledger.Xunit.AccountTests".into(),
+                "ChecksPositive".into()
+            ),
+            (
+                "cs.attr-suffix".into(),
+                "Ledger.Xunit.AccountTests".into(),
+                "NunitExplicit".into()
+            ),
+            (
+                "cs.nested".into(),
+                "Ledger.Xunit.AccountTests+Nested".into(),
+                "DeepCase".into()
+            ),
+        ]
+    );
+
+    let block_ns = r"
+namespace Outer
+{
+    namespace Inner
+    {
+        public record Suite
+        {
+            // r[verify cs.block]
+            [Test]
+            public void InBlockNs() {}
+        }
+    }
+}
+public class GlobalTests
+{
+    // r[verify cs.global]
+    [TestMethod]
+    public void NoNamespace() {}
+}
+";
+    let (links, findings) = csharp::scan("dotnet/Block.cs", block_ns, &attrs);
+    assert!(findings.is_empty(), "{findings:?}");
+    let pairs: Vec<(String, String, String)> = links
+        .into_iter()
+        .map(|l| (l.id, l.binary, l.name))
+        .collect();
+    assert_eq!(
+        pairs,
+        [
+            (
+                "cs.block".into(),
+                "Outer.Inner.Suite".into(),
+                "InBlockNs".into()
+            ),
+            (
+                "cs.global".into(),
+                "GlobalTests".into(),
+                "NoNamespace".into()
+            ),
+        ]
+    );
+}
+
+#[test]
+fn csharp_findings_for_invalid_markers() {
+    let attrs = Adapter::CSharp.default_attributes();
+    let bad = r#"
+namespace Ledger.Bad;
+
+public class BadTests
+{
+    // r[verify cs.blank]
+
+    [Fact]
+    public void AfterBlank() {}
+
+    // r[verify cs.no-attr]
+    [Obsolete]
+    public void Helper() {}
+
+    // r[verify cs.not-method]
+    public int Field = 1;
+
+    public string S = "// r[verify cs.in-string]";
+    public void Inline() {} // r[verify cs.inline]
+    // r[verify Bad_Id]
+    [Fact]
+    public void BadId() {}
+}
+// r[verify cs.eof]
+"#;
+    let (links, findings) = csharp::scan("dotnet/Bad.cs", bad, &attrs);
+    assert!(links.is_empty(), "{links:?}");
+    assert_eq!(findings.len(), 6, "{findings:?}");
+
+    let top_level = "// r[verify cs.top]\n[Fact]\nvoid TopLevel() {}\n";
+    let (links, findings) = csharp::scan("dotnet/Top.cs", top_level, &attrs);
+    assert!(links.is_empty());
+    assert_eq!(findings.len(), 1, "{findings:?}");
+    assert!(
+        findings[0].to_string().contains("not a test method"),
+        "{findings:?}"
+    );
+}
+
 // --- TypeScript ---
 
 fn scan_ts(text: &str) -> (Vec<(String, String)>, Vec<String>) {
@@ -654,40 +811,68 @@ scalar Id extends string;
     assert_eq!(findings.len(), 3, "{findings:?}");
 }
 
-// r[verify adapter.recorded.mjs]
+// r[verify adapter.typescript.blocks]
 #[test]
-fn mjs_links_brace_block_alone_on_its_line() {
-    let text = r"
-// r[verify mjs.one]
+fn js_and_ts_extensions_link_tests_jsx_and_standalone_brace_blocks() {
+    let jsx_test = r#"
+import { test } from "bun:test";
+
+// r[verify js.jsx]
+test("renders button", () => {
+  const el = <button type="button">Save</button>;
+  return el;
+});
+"#;
+    for file in [
+        "ui/app.test.js",
+        "ui/app.test.jsx",
+        "ui/app.test.mjs",
+        "ui/app.test.cjs",
+        "ui/app.test.tsx",
+    ] {
+        let (links, findings) = typescript::scan(file, jsx_test);
+        assert!(findings.is_empty(), "{file}: {findings:?}");
+        assert_eq!(links.len(), 1, "{file}");
+        assert!(!links[0].recorded);
+        assert_eq!(links[0].id, "js.jsx");
+        assert_eq!(links[0].binary, file);
+        assert_eq!(links[0].name, "renders button");
+    }
+
+    let block_text = r"
+// r[verify js.block]
 // intervening comment
 {
   const x = 1;
 }
 
-// r[verify mjs.blank]
+// r[verify js.blank]
 
 {
 }
 
-// r[verify mjs.bad]
+// r[verify js.bad]
 if (true) {
 }
 
-// r[verify mjs.inline]
+// r[verify js.inline]
 { const y = 2; }
 
-const z = 1; // r[verify mjs.same-line]
+const z = 1; // r[verify js.same-line]
 // r[verify Bad_Id]
 {
 }
-// r[verify mjs.eof]
+// r[verify js.eof]
 ";
-    let (links, findings) = mjs::scan("scripts/proof.mjs", text);
-    assert_eq!(
-        recorded_pairs(links),
-        [("mjs.one".into(), "mjs".into(), "block:4".into())]
-    );
-    assert_eq!(findings.len(), 6, "{findings:?}");
+    for file in ["scripts/proof.js", "scripts/proof.mjs", "scripts/proof.ts"] {
+        let (links, findings) = typescript::scan(file, block_text);
+        assert_eq!(
+            recorded_pairs(links),
+            [("js.block".into(), "js".into(), "block:4".into())],
+            "{file}"
+        );
+        assert_eq!(findings.len(), 6, "{file}: {findings:?}");
+    }
 }
 
 // r[verify adapter.recorded.tla]

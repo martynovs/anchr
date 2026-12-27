@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use crate::adapters;
 use crate::baseline::Baseline;
 use crate::check::{check, collect_pages};
-use crate::config::{Adapter, Config, default_attributes, expand};
+use crate::config::{Adapter, Config, expand};
 use crate::evaluate::{Entry, evaluate};
 use crate::finding::Finding;
 use crate::junit::Junit;
@@ -45,13 +45,20 @@ fn scan_file(
         return Err(format!("`shell` source `{file}` requires `case-words`"));
     }
     let text = read(&root.join(file))?;
+    let default_attrs;
+    let attrs = if test_attributes.is_empty() {
+        default_attrs = adapter.default_attributes();
+        default_attrs.as_slice()
+    } else {
+        test_attributes
+    };
     Ok(match adapter {
-        Adapter::Rust => adapters::rust::scan(root, file, &text, test_attributes),
+        Adapter::Rust => adapters::rust::scan(root, file, &text, attrs),
+        Adapter::CSharp => adapters::csharp::scan(file, &text, attrs),
         Adapter::TypeScript => adapters::typescript::scan(file, &text),
         Adapter::Quint => adapters::quint::scan(file, &text),
         Adapter::Tla => adapters::tla::scan(file, &text),
         Adapter::TypeSpec => adapters::typespec::scan(file, &text),
-        Adapter::Mjs => adapters::mjs::scan(file, &text),
         Adapter::Shell => adapters::shell::scan(file, &text, case_words),
     })
 }
@@ -82,12 +89,11 @@ impl Project {
                 findings.extend(problems);
             }
         }
-        let defaults = default_attributes();
         for file in expand(root, &config.globs)? {
             if !seen.insert(file.clone()) {
                 continue;
             }
-            let (found, problems) = scan_file(root, &file, None, &defaults, &[])?;
+            let (found, problems) = scan_file(root, &file, None, &[], &[])?;
             links.extend(found);
             findings.extend(problems);
         }

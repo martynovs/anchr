@@ -130,8 +130,8 @@ struct Parser {
     file: File,
     /// The names of the `testsuite` elements around the reader.
     suites: Vec<String>,
-    /// The open `testcase`: `(nearest_suite, name, outcome)`.
-    case: Option<(String, String, Outcome)>,
+    /// The open `testcase`: `(nearest_suite, classname, name, outcome)`.
+    case: Option<(String, String, String, Outcome)>,
     root_seen: bool,
 }
 
@@ -148,24 +148,25 @@ impl Parser {
                 self.suites.push(name);
             }
             "testcase" => {
+                let classname = attribute(element, "classname")
+                    .unwrap_or_default()
+                    .replace('\\', "/");
                 let suite = self
                     .suites
                     .last()
                     .filter(|s| !s.is_empty())
                     .cloned()
-                    .or_else(|| attribute(element, "classname"))
-                    .unwrap_or_default()
-                    .replace('\\', "/");
+                    .unwrap_or_else(|| classname.clone());
                 let name = attribute(element, "name").unwrap_or_default();
-                self.case = Some((suite, name, Outcome::Passed));
+                self.case = Some((suite, classname, name, Outcome::Passed));
             }
             "failure" | "error" => {
-                if let Some((_, _, outcome)) = &mut self.case {
+                if let Some((_, _, _, outcome)) = &mut self.case {
                     *outcome = Outcome::Failed;
                 }
             }
             "skipped" => {
-                if let Some((_, _, outcome @ Outcome::Passed)) = &mut self.case {
+                if let Some((_, _, _, outcome @ Outcome::Passed)) = &mut self.case {
                     *outcome = Outcome::Skipped;
                 }
             }
@@ -179,10 +180,12 @@ impl Parser {
                 self.suites.pop();
             }
             "testcase" => {
-                if let Some((suite, case_name, outcome)) = self.case.take() {
-                    self.file
-                        .cases
-                        .push(((suite.clone(), case_name.clone()), outcome));
+                if let Some((suite, classname, case_name, outcome)) = self.case.take() {
+                    self.record_case(&suite, &case_name, outcome);
+                    if !classname.is_empty() && classname != suite {
+                        self.file.suites.insert(classname.clone());
+                        self.record_case(&classname, &case_name, outcome);
+                    }
                     // Playwright with `includeProjectInTestName`: `[chromium] › ...`
                     if let Some(stripped) = strip_project_prefix(&case_name) {
                         self.file
@@ -205,6 +208,24 @@ impl Parser {
             _ => {}
         }
     }
+    fn record_case(&mut self, suite: &str, case_name: &str, outcome: Outcome) {
+        self.file
+            .cases
+            .push(((suite.to_string(), case_name.to_string()), outcome));
+        if let Some(base) = strip_param_args(case_name) {
+            self.file
+                .cases
+                .push(((suite.to_string(), base.to_string()), outcome));
+        }
+    }
+}
+
+/// Strips trailing parameterized arguments such as `TheoryCase(n: 1)` or `ParamCase(1)` emitted by
+/// xUnit/NUnit while leaving titles with spaces like `outer (v1)` untouched.
+fn strip_param_args(name: &str) -> Option<&str> {
+    let rest = name.strip_suffix(')')?;
+    let (base, _) = rest.split_once('(')?;
+    (!base.is_empty() && !base.chars().any(char::is_whitespace)).then_some(base)
 }
 
 /// Strips a leading `[project] › ` prefix Playwright adds when `includeProjectInTestName` is on.

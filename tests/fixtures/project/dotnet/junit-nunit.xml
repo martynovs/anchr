@@ -1,0 +1,26 @@
+<testsuites>
+  <testsuite name="NunitProbe.dll" tests="6" skipped="1" failures="1" errors="0" time="0.018035" timestamp="2026-12-27T16:51:59" hostname="home" id="0" package="NunitProbe.dll">
+    <properties />
+    <testcase classname="Ledger.Nunit.SettlementTests" name="FailingCase" time="0.0171250">
+      <failure type="failure" message="  Assert.That(total, Is.EqualTo(3))&#xA;  Expected: 3&#xA;  But was:  2&#xA;">at Ledger.Nunit.SettlementTests.FailingCase() in /Users/sergey/.gemini/antigravity-cli/brain/e3e44a66-a5cd-43eb-96e8-3485bded3e4e/scratch/dotnet-probe/NunitProbe/UnitTest1.cs:line 31
+
+1)    at Ledger.Nunit.SettlementTests.FailingCase() in /Users/sergey/.gemini/antigravity-cli/brain/e3e44a66-a5cd-43eb-96e8-3485bded3e4e/scratch/dotnet-probe/NunitProbe/UnitTest1.cs:line 31</failure>
+    </testcase>
+    <testcase classname="Ledger.Nunit.SettlementTests" name="IgnoredCase" time="0.0001130">
+      <skipped />
+      <system-out>pending batch window
+</system-out>
+    </testcase>
+    <testcase classname="Ledger.Nunit.SettlementTests" name="SettlesCleanly" time="0.0001170" />
+    <testcase classname="Ledger.Nunit.SettlementTests" name="ValidatesBatchSize(1)" time="0.0004260" />
+    <testcase classname="Ledger.Nunit.SettlementTests" name="ValidatesBatchSize(2)" time="0.0000830" />
+    <testcase classname="Ledger.Nunit.SettlementTests+Nested" name="DeepAuditCheck" time="0.0001710" />
+    <system-out>
+Test Framework Informational Messages:
+NUnit Adapter 1.0.0.0: Test execution started
+Running all tests in /Users/sergey/.gemini/antigravity-cli/brain/e3e44a66-a5cd-43eb-96e8-3485bded3e4e/scratch/dotnet-probe/NunitProbe/bin/Debug/net11.0/NunitProbe.dll
+   NUnit3TestExecutor discovered 6 of 6 NUnit test cases using Current Discovery mode, Non-Explicit run
+IgnoredCase: pending batch window
+</system-out>
+  </testsuite>
+</testsuites>

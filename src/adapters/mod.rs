@@ -1,6 +1,6 @@
 //! Source language adapters, all parsed with `tree-sitter`.
 
-pub mod mjs;
+pub mod csharp;
 pub mod quint;
 pub mod rust;
 pub mod shell;

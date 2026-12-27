@@ -188,9 +188,21 @@ test-attributes = ["test", "quint_run"]
     assert_eq!(config.baseline.as_deref(), Some("just/anchr/baseline.txt"));
     assert_eq!(config.junit, ["target/**/junit.xml"]);
     assert_eq!(config.sources.len(), 2);
-    assert_eq!(config.sources[0].test_attributes, ["test", "tokio::test"]);
+    assert_eq!(config.sources[0].test_attributes, Vec::<String>::new());
     assert_eq!(config.sources[1].test_attributes, ["test", "quint_run"]);
     assert_eq!(config.sources[0].adapter, Some(Adapter::Rust));
+    assert_eq!(Adapter::Rust.default_attributes(), ["test", "tokio::test"]);
+    assert!(
+        Adapter::CSharp
+            .default_attributes()
+            .contains(&"Fact".to_string())
+    );
+    assert!(
+        Adapter::CSharp
+            .default_attributes()
+            .contains(&"Test".to_string())
+    );
+    assert!(Adapter::TypeScript.default_attributes().is_empty());
 
     let minimal = Config::parse("pages = [\"a.md\"]\n").unwrap();
     assert!(minimal.baseline.is_none() && minimal.junit.is_empty() && minimal.sources.is_empty());
@@ -246,6 +258,10 @@ pages = ["docs/*.md"]
 baseline = "b.txt"
 
 [[source]]
+adapter = "csharp"
+globs = ["dotnet/**/*.cs"]
+
+[[source]]
 adapter = "typescript"
 globs = ["web/**/*.test.ts"]
 
@@ -262,6 +278,10 @@ adapter = "typespec"
 globs = ["api/*.tsp"]
 
 [[source]]
+adapter = "js"
+globs = ["scripts/*.js"]
+
+[[source]]
 adapter = "mjs"
 globs = ["scripts/*.mjs"]
 
@@ -275,24 +295,33 @@ case-words = ["check_case", "run_case"]
     assert_eq!(
         adapters,
         [
+            Some(Adapter::CSharp),
             Some(Adapter::TypeScript),
             Some(Adapter::Quint),
             Some(Adapter::Tla),
             Some(Adapter::TypeSpec),
-            Some(Adapter::Mjs),
+            Some(Adapter::TypeScript),
+            Some(Adapter::TypeScript),
             Some(Adapter::Shell),
         ]
     );
-    assert_eq!(config.sources[5].case_words, ["check_case", "run_case"]);
+    assert_eq!(config.sources[7].case_words, ["check_case", "run_case"]);
 
     assert_eq!(Adapter::from_path("a.rs"), Some(Adapter::Rust));
-    assert_eq!(Adapter::from_path("a.test.ts"), Some(Adapter::TypeScript));
+    assert_eq!(Adapter::from_path("A.cs"), Some(Adapter::CSharp));
+    for ext in ["js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"] {
+        assert_eq!(
+            Adapter::from_path(&format!("a.test.{ext}")),
+            Some(Adapter::TypeScript),
+            "{ext}"
+        );
+    }
     assert_eq!(Adapter::from_path("a.qnt"), Some(Adapter::Quint));
     assert_eq!(Adapter::from_path("a.tla"), Some(Adapter::Tla));
     assert_eq!(Adapter::from_path("a.cfg"), Some(Adapter::Tla));
     assert_eq!(Adapter::from_path("a.tsp"), Some(Adapter::TypeSpec));
-    assert_eq!(Adapter::from_path("a.mjs"), Some(Adapter::Mjs));
     assert_eq!(Adapter::from_path("a.sh"), Some(Adapter::Shell));
+    assert_eq!(Adapter::from_path("a.bash"), Some(Adapter::Shell));
     assert_eq!(Adapter::from_path("a.unknown"), None);
 
     let missing_words = "pages = [\"a.md\"]\nbaseline = \"b.txt\"\n[[source]]\nadapter = \"shell\"\nglobs = [\"a.sh\"]\n";

@@ -1,0 +1,35 @@
+<testsuites>
+  <testsuite name="XunitProbe.dll" tests="5" skipped="1" failures="1" errors="0" time="0.0074181" timestamp="2026-12-27T16:51:57" hostname="home" id="0" package="XunitProbe.dll">
+    <properties />
+    <testcase classname="Ledger.Xunit.AccountTests" name="RejectsNegativeAmounts(amount: 1)" time="0.0029252" />
+    <testcase classname="Ledger.Xunit.AccountTests" name="RejectsNegativeAmounts(amount: 2)" time="0.0000941" />
+    <testcase classname="Ledger.Xunit.AccountTests" name="SkippedCase" time="0.0010000">
+      <skipped />
+    </testcase>
+    <testcase classname="Ledger.Xunit.AccountTests" name="KeepsBalance" time="0.0021679" />
+    <testcase classname="Ledger.Xunit.AccountTests" name="FailingCase" time="0.0012309">
+      <failure type="failure" message="Assert.Equal() Failure: Values differ&#xA;Expected: 3&#xA;Actual:   2">at Ledger.Xunit.AccountTests.FailingCase() in /Users/sergey/.gemini/antigravity-cli/brain/e3e44a66-a5cd-43eb-96e8-3485bded3e4e/scratch/dotnet-probe/XunitProbe/UnitTest1.cs:line 30
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</failure>
+    </testcase>
+    <system-out>
+Test Framework Informational Messages:
+[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v3.1.5+1b188a7b0a (64-bit .NET 11.0.1)
+[xUnit.net 00:00:00.04]   Discovering: XunitProbe
+[xUnit.net 00:00:00.07]   Discovered:  XunitProbe
+[xUnit.net 00:00:00.08]   Starting:    XunitProbe
+[xUnit.net 00:00:00.11]       pending settlement hook
+[xUnit.net 00:00:00.11]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.11]       Expected: 3
+[xUnit.net 00:00:00.11]       Actual:   2
+[xUnit.net 00:00:00.11]       Stack Trace:
+[xUnit.net 00:00:00.11]         /Users/sergey/.gemini/antigravity-cli/brain/e3e44a66-a5cd-43eb-96e8-3485bded3e4e/scratch/dotnet-probe/XunitProbe/UnitTest1.cs(30,0): at Ledger.Xunit.AccountTests.FailingCase()
+[xUnit.net 00:00:00.11]            at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+[xUnit.net 00:00:00.11]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.11]   Finished:    XunitProbe
+</system-out>
+    <system-err>Warning - [xUnit.net 00:00:00.11]     Ledger.Xunit.AccountTests.SkippedCase [SKIP]
+Error - [xUnit.net 00:00:00.11]     Ledger.Xunit.AccountTests.FailingCase [FAIL]
+</system-err>
+  </testsuite>
+</testsuites>

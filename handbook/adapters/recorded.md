@@ -6,7 +6,6 @@ Proofs that no test runner reports are linked with the `recorded` state. Every a
 |---|---|---|---|
 | `quint` | `.qnt` | `//`, `/* */` | Quint `val` (`val`, `pure val`) |
 | `typespec` | `.tsp` | `//`, `/* */` | TypeSpec `op` or `model` (`@decorator`s allowed between) |
-| `mjs` | `.mjs` | `//`, `/* */` | Brace block (`{` alone on its line) |
 | `tla` | `.tla`, `.cfg` | `\*`, `(* *)` | TLA+ definition (`Name ==` / `Name(...) ==`) or `.cfg` header / TLC directive |
 | `shell` | `.sh`, `.bash` | `#` | Command opening with a word listed in `case-words` |
 
@@ -17,10 +16,6 @@ The Quint adapter links `//` markers directly above `val` and `pure val` declara
 #### `adapter.recorded.typespec`
 
 The TypeSpec adapter links `//` markers above `op` and `model` declarations through intervening decorators via `tree-sitter-typespec`.
-
-#### `adapter.recorded.mjs`
-
-The `.mjs` adapter links `//` markers directly above a standalone `{` statement block via `tree-sitter-typescript`.
 
 #### `adapter.recorded.tla`
 

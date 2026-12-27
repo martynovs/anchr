@@ -819,13 +819,13 @@ fn fullstack_fixture_links_backend_frontend_specs_models_and_scripts() {
     assert_eq!(ev.code, 0, "{}{}", ev.out, ev.err);
     assert_eq!(
         ev.out.trim(),
-        "satisfied 5, failed 0, no-evidence 0, not-evaluated 0, recorded 7, unlinked 0"
+        "satisfied 9, failed 0, no-evidence 0, not-evaluated 0, recorded 7, unlinked 0"
     );
 
     let rep = project.anchr(&["report", "--json"]);
     assert_eq!(rep.code, 0, "{}{}", rep.out, rep.err);
     let json: serde_json::Value = serde_json::from_str(&rep.out).unwrap();
-    assert_eq!(json["counts"]["satisfied"], 5);
+    assert_eq!(json["counts"]["satisfied"], 9);
     assert_eq!(json["counts"]["recorded"], 7);
     assert_eq!(json["counts"]["unlinked"], 0);
 
@@ -958,13 +958,23 @@ fn junit_flag_accepts_external_directory_and_glob_anywhere_on_disk() {
         project.read("ui/junit-playwright.xml"),
     )
     .unwrap();
+    fs::write(
+        nested.join("xunit.xml"),
+        project.read("dotnet/junit-xunit.xml"),
+    )
+    .unwrap();
+    fs::write(
+        nested.join("nunit.xml"),
+        project.read("dotnet/junit-nunit.xml"),
+    )
+    .unwrap();
 
     // Passing the external directory recursively loads all XML files.
     let by_dir = project.anchr(&["evidence", "--junit", artifacts.path().to_str().unwrap()]);
     assert_eq!(by_dir.code, 0, "{}{}", by_dir.out, by_dir.err);
     assert_eq!(
         by_dir.out.trim(),
-        "satisfied 5, failed 0, no-evidence 0, not-evaluated 0, recorded 7, unlinked 0"
+        "satisfied 9, failed 0, no-evidence 0, not-evaluated 0, recorded 7, unlinked 0"
     );
 
     // Passing an external glob also works.
@@ -973,7 +983,7 @@ fn junit_flag_accepts_external_directory_and_glob_anywhere_on_disk() {
     assert_eq!(by_glob.code, 0, "{}{}", by_glob.out, by_glob.err);
     assert_eq!(
         by_glob.out.trim(),
-        "satisfied 5, failed 0, no-evidence 0, not-evaluated 0, recorded 7, unlinked 0"
+        "satisfied 9, failed 0, no-evidence 0, not-evaluated 0, recorded 7, unlinked 0"
     );
 
     // Empty directory or non-matching glob is a clear usage error (exit 2).
@@ -986,4 +996,97 @@ fn junit_flag_accepts_external_directory_and_glob_anywhere_on_disk() {
     let err_glob = project.anchr(&["evidence", "--junit", &bad_glob]);
     assert_eq!(err_glob.code, 2, "{}{}", err_glob.out, err_glob.err);
     assert!(err_glob.err.contains("matches no file"));
+}
+
+#[test]
+fn csharp_xunit_and_nunit_real_junit_states() {
+    let project = Project::from_fixture();
+    project.write(
+        "anchr.toml",
+        "pages = [\"docs/cs.md\"]\njunit = [\"dotnet/junit-xunit.xml\", \"dotnet/junit-nunit.xml\"]\nsources = [\"dotnet/**/*.cs\"]\n",
+    );
+    project.write(
+        "docs/cs.md",
+        "#### `cs.x.pass`\nPass.\n\n#### `cs.x.theory`\nTheory.\n\n#### `cs.x.skip`\nSkip.\n\n#### `cs.x.fail`\nFail.\n\n#### `cs.n.pass`\nPass.\n\n#### `cs.n.param`\nParam.\n\n#### `cs.n.skip`\nSkip.\n\n#### `cs.n.fail`\nFail.\n\n#### `cs.n.nested`\nNested.\n",
+    );
+    project.write(
+        "dotnet/XunitTests.cs",
+        r#"namespace Ledger.Xunit;
+public class AccountTests
+{
+    // r[verify cs.x.pass]
+    [Fact]
+    public void KeepsBalance() {}
+
+    // r[verify cs.x.theory]
+    [Theory]
+    [InlineData(1)]
+    public void RejectsNegativeAmounts(int amount) {}
+
+    // r[verify cs.x.skip]
+    [Fact(Skip = "pending")]
+    public void SkippedCase() {}
+
+    // r[verify cs.x.fail]
+    [Fact]
+    public void FailingCase() {}
+}
+"#,
+    );
+    project.write(
+        "dotnet/NunitTests.cs",
+        r#"namespace Ledger.Nunit;
+public class SettlementTests
+{
+    // r[verify cs.n.pass]
+    [Test]
+    public void SettlesCleanly() {}
+
+    // r[verify cs.n.param]
+    [TestCase(1)]
+    public void ValidatesBatchSize(int size) {}
+
+    // r[verify cs.n.skip]
+    [Test]
+    [Ignore("pending")]
+    public void IgnoredCase() {}
+
+    // r[verify cs.n.fail]
+    [Test]
+    public void FailingCase() {}
+
+    public class Nested
+    {
+        // r[verify cs.n.nested]
+        [Test]
+        public void DeepAuditCheck() {}
+    }
+}
+"#,
+    );
+
+    let check = project.anchr(&["check"]);
+    assert_eq!(check.code, 0, "{}{}", check.out, check.err);
+
+    let ev = project.anchr(&["evidence"]);
+    assert_eq!(ev.code, 1, "{}{}", ev.out, ev.err);
+    assert!(
+        ev.out
+            .contains("cs.x.fail: failed: Ledger.Xunit.AccountTests FailingCase"),
+        "{}",
+        ev.out
+    );
+    assert!(
+        ev.out
+            .contains("cs.n.fail: failed: Ledger.Nunit.SettlementTests FailingCase"),
+        "{}",
+        ev.out
+    );
+    assert!(
+        ev.out.contains(
+            "satisfied 5, failed 2, no-evidence 0, not-evaluated 2, recorded 0, unlinked 0"
+        ),
+        "{}",
+        ev.out
+    );
 }

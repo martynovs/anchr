@@ -1,10 +1,11 @@
 pages = ["docs/requirements.md"]
-junit = ["junit.xml", "ui/junit-*.xml"]
+junit = ["junit.xml", "ui/junit-*.xml", "dotnet/junit-*.xml"]
 sources = [
   "src/**/*.rs",
   "tests/**/*.rs",
   "ui/tests/**/*.test.ts",
   "ui/e2e/**/*.spec.ts",
+  "dotnet/**/*.cs",
   "contracts/**/*.tsp",
   "models/**/*.qnt",
   "models/**/*.tla",

@@ -1,5 +1,6 @@
-//! TypeScript adapter: `// r[verify <id>]` directly above a `bun test` or Playwright test case,
-//! including cases inside nested `describe` blocks, parsed with `tree-sitter-typescript`.
+//! JavaScript & TypeScript adapter: `// r[verify <id>]` directly above a `test`/`it` call
+//! (including inside nested `describe`/`test.describe` blocks) or a standalone `{` brace block,
+//! parsed with `tree-sitter-typescript`.
 
 use std::path::Path;
 
@@ -12,19 +13,21 @@ use super::{
 use crate::finding::Finding;
 use crate::link::Link;
 
-/// Reads the links of one TypeScript file, `file` relative to the project root.
+/// Reads the links of one JavaScript or TypeScript file, `file` relative to the project root.
 ///
 /// # Panics
 ///
 /// Panics only if the bundled `tree-sitter-typescript` grammar fails to load.
 pub fn scan(file: &str, text: &str) -> (Vec<Link>, Vec<Finding>) {
-    let is_jsx = Path::new(file)
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("tsx") || ext.eq_ignore_ascii_case("jsx"));
-    let language = if is_jsx {
-        tree_sitter_typescript::LANGUAGE_TSX.into()
-    } else {
+    let is_ts_only = Path::new(file).extension().is_some_and(|ext| {
+        ext.eq_ignore_ascii_case("ts")
+            || ext.eq_ignore_ascii_case("mts")
+            || ext.eq_ignore_ascii_case("cts")
+    });
+    let language = if is_ts_only {
         tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into()
+    } else {
+        tree_sitter_typescript::LANGUAGE_TSX.into()
     };
     let Some(tree) = parse(&language, text) else {
         return (Vec::new(), Vec::new());
@@ -93,6 +96,20 @@ impl Scanner<'_> {
                 prev_end_row = effective_end_row(node);
                 sibling = node.next_sibling();
                 continue;
+            }
+
+            if node.kind() == "statement_block"
+                && self
+                    .raw_lines
+                    .get(start_row)
+                    .is_some_and(|l| l.trim() == "{")
+            {
+                let name = format!("block:{}", start_row + 1);
+                for (id, line) in valid {
+                    self.links
+                        .push(Link::recorded(id, self.file, line, "js", &name));
+                }
+                return;
             }
 
             if let Some(call) = unwrap_call_statement(node)

@@ -10,12 +10,14 @@ use serde::Deserialize;
 #[serde(rename_all = "lowercase")]
 pub enum Adapter {
     Rust,
+    #[serde(alias = "cs", alias = "c#")]
+    CSharp,
+    #[serde(alias = "ts", alias = "js", alias = "javascript", alias = "mjs")]
     TypeScript,
     Quint,
     #[serde(alias = "tla+", alias = "tlaplus")]
     Tla,
     TypeSpec,
-    Mjs,
     #[serde(alias = "sh")]
     Shell,
 }
@@ -26,13 +28,33 @@ impl Adapter {
         let ext = Path::new(path).extension()?.to_str()?;
         match ext.to_ascii_lowercase().as_str() {
             "rs" => Some(Self::Rust),
-            "ts" | "tsx" | "mts" | "cts" => Some(Self::TypeScript),
+            "cs" => Some(Self::CSharp),
+            "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts" => Some(Self::TypeScript),
             "qnt" => Some(Self::Quint),
             "tla" | "cfg" => Some(Self::Tla),
             "tsp" => Some(Self::TypeSpec),
-            "mjs" => Some(Self::Mjs),
             "sh" | "bash" => Some(Self::Shell),
             _ => None,
+        }
+    }
+
+    /// Default test attributes when `test-attributes` is not explicitly configured.
+    pub fn default_attributes(self) -> Vec<String> {
+        match self {
+            Self::Rust => vec!["test".to_string(), "tokio::test".to_string()],
+            Self::CSharp => [
+                "Fact",
+                "Theory",
+                "Test",
+                "TestCase",
+                "TestCaseSource",
+                "TestMethod",
+                "DataTestMethod",
+            ]
+            .into_iter()
+            .map(String::from)
+            .collect(),
+            _ => Vec::new(),
         }
     }
 }
@@ -44,16 +66,12 @@ pub struct Source {
     #[serde(default)]
     pub adapter: Option<Adapter>,
     pub globs: Vec<String>,
-    /// The attribute paths that make a Rust fn a test.
-    #[serde(default = "default_attributes", rename = "test-attributes")]
+    /// The attribute paths that make a Rust fn or C# method a test.
+    #[serde(default, rename = "test-attributes")]
     pub test_attributes: Vec<String>,
     /// Opening words that identify a case line in a `shell` source.
     #[serde(default, rename = "case-words")]
     pub case_words: Vec<String>,
-}
-
-pub(crate) fn default_attributes() -> Vec<String> {
-    vec!["test".to_string(), "tokio::test".to_string()]
 }
 
 /// The parsed `anchr.toml`. Every path and glob is relative to the file's directory.
