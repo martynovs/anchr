@@ -5,9 +5,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::adapters;
+use crate::adapters::likec4::Carry;
 use crate::baseline::Baseline;
-use crate::carried::CarriedBy;
-use crate::check::{check, check_carried_by, collect_pages};
+use crate::check::{check, check_carries, collect_pages};
 use crate::config::{Adapter, Config, expand};
 use crate::evaluate::{Entry, evaluate};
 use crate::finding::Finding;
@@ -24,8 +24,8 @@ pub struct Project {
     pub baseline: Baseline,
     /// The baseline's path, if configured.
     pub baseline_path: Option<PathBuf>,
-    /// Architecture elements and the requirements they carry, if configured.
-    pub carried_by: CarriedBy,
+    /// Architecture elements and the requirements they carry (from `.c4` files).
+    pub carries: Vec<Carry>,
     /// What reading the pages, the sources and the baseline found wrong.
     pub findings: Vec<Finding>,
 }
@@ -34,13 +34,15 @@ fn read(path: &Path) -> Result<String, String> {
     fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))
 }
 
+type ScanResult = (Vec<Link>, Vec<Carry>, Vec<Finding>);
+
 fn scan_file(
     root: &Path,
     file: &str,
     explicit: Option<Adapter>,
     test_attributes: &[String],
     case_words: &[String],
-) -> Result<(Vec<Link>, Vec<Finding>), String> {
+) -> Result<ScanResult, String> {
     let adapter = explicit
         .or_else(|| Adapter::from_path(file))
         .ok_or_else(|| format!("cannot infer adapter for `{file}`: unknown extension"))?;
@@ -55,7 +57,11 @@ fn scan_file(
     } else {
         test_attributes
     };
-    Ok(match adapter {
+    if adapter == Adapter::LikeC4 {
+        let (carries, findings) = adapters::likec4::scan(file, &text);
+        return Ok((Vec::new(), carries, findings));
+    }
+    let (links, findings) = match adapter {
         Adapter::Rust => adapters::rust::scan(root, file, &text, attrs),
         Adapter::CSharp => adapters::csharp::scan(file, &text, attrs),
         Adapter::TypeScript => adapters::typescript::scan(file, &text),
@@ -63,7 +69,9 @@ fn scan_file(
         Adapter::Tla => adapters::tla::scan(file, &text),
         Adapter::TypeSpec => adapters::typespec::scan(file, &text),
         Adapter::Shell => adapters::shell::scan(file, &text, case_words),
-    })
+        Adapter::LikeC4 => (Vec::new(), Vec::new()),
+    };
+    Ok((links, Vec::new(), findings))
 }
 
 impl Project {
@@ -75,13 +83,14 @@ impl Project {
         }
         let (requirements, mut findings) = collect_pages(&pages);
         let mut links = Vec::new();
+        let mut carries = Vec::new();
         let mut seen = HashSet::new();
         for source in &config.sources {
             for file in expand(root, &source.globs)? {
                 if !seen.insert(file.clone()) {
                     continue;
                 }
-                let (mut found, problems) = scan_file(
+                let (mut found, found_carries, problems) = scan_file(
                     root,
                     &file,
                     source.adapter,
@@ -96,6 +105,7 @@ impl Project {
                     }
                 }
                 links.extend(found);
+                carries.extend(found_carries);
                 findings.extend(problems);
             }
         }
@@ -103,8 +113,9 @@ impl Project {
             if !seen.insert(file.clone()) {
                 continue;
             }
-            let (found, problems) = scan_file(root, &file, None, &[], &[])?;
+            let (found, found_carries, problems) = scan_file(root, &file, None, &[], &[])?;
             links.extend(found);
+            carries.extend(found_carries);
             findings.extend(problems);
         }
         let (baseline, baseline_path) = if let Some(rel) = &config.baseline {
@@ -131,21 +142,13 @@ impl Project {
                 None,
             )
         };
-        let carried_by = if let Some(rel) = &config.carried_by {
-            let text = read(&root.join(rel))?;
-            let (parsed, problems) = CarriedBy::parse(rel, &text)?;
-            findings.extend(problems);
-            parsed
-        } else {
-            CarriedBy::default()
-        };
         Ok(Self {
             pages,
             requirements,
             links,
             baseline,
             baseline_path,
-            carried_by,
+            carries,
             findings,
         })
     }
@@ -154,7 +157,7 @@ impl Project {
     pub fn check(&self) -> Vec<Finding> {
         let mut findings = self.findings.clone();
         findings.extend(check(&self.requirements, &self.links, &self.baseline));
-        findings.extend(check_carried_by(&self.requirements, &self.carried_by));
+        findings.extend(check_carries(&self.requirements, &self.carries));
         findings.sort();
         findings.dedup();
         findings
@@ -162,9 +165,17 @@ impl Project {
 
     pub fn evaluate(&self, junit: Option<&Junit>) -> Vec<Entry> {
         let mut entries = evaluate(&self.requirements, &self.links, junit);
-        if !self.carried_by.elements.is_empty() {
+        if !self.carries.is_empty() {
             for entry in &mut entries {
-                entry.carried_by = self.carried_by.carriers_of(&entry.requirement.id);
+                let mut carriers: Vec<String> = self
+                    .carries
+                    .iter()
+                    .filter(|c| c.id == entry.requirement.id)
+                    .map(|c| c.element.clone())
+                    .collect();
+                carriers.sort();
+                carriers.dedup();
+                entry.carried_by = carriers;
             }
         }
         entries

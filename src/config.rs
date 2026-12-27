@@ -18,6 +18,8 @@ pub enum Adapter {
     #[serde(alias = "tla+", alias = "tlaplus")]
     Tla,
     TypeSpec,
+    #[serde(alias = "c4")]
+    LikeC4,
     #[serde(alias = "sh")]
     Shell,
 }
@@ -33,6 +35,7 @@ impl Adapter {
             "qnt" => Some(Self::Quint),
             "tla" | "cfg" => Some(Self::Tla),
             "tsp" => Some(Self::TypeSpec),
+            "c4" => Some(Self::LikeC4),
             "sh" | "bash" => Some(Self::Shell),
             _ => None,
         }
@@ -151,8 +154,6 @@ pub struct Config {
     pub pages: Vec<String>,
     #[serde(default)]
     pub baseline: Option<String>,
-    #[serde(default, rename = "carried-by")]
-    pub carried_by: Option<String>,
     #[serde(default)]
     pub junit: Vec<String>,
     #[serde(default)]

@@ -6,6 +6,7 @@ sources = [
   "ui/tests/**/*.test.ts",
   "ui/e2e/**/*.spec.ts",
   "dotnet/**/*.cs",
+  "architecture/**/*.c4",
   "contracts/**/*.tsp",
   "models/**/*.qnt",
   "models/**/*.tla",

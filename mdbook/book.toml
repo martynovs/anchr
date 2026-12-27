@@ -8,3 +8,6 @@ create-missing = false
 [preprocessor.anchr]
 command = "anchr mdbook"
 config = "../anchr.toml"
+
+[output.html]
+additional-js = ["assets/mermaid-init.js"]

@@ -1,0 +1,20 @@
+specification {
+  element service
+  element webapp
+}
+
+model {
+  ledger = service 'Ledger' {
+    // r[verify backend.kept]
+    api = service 'Ledger API' {
+      metadata {
+        requirements ['api.health', 'api.account']
+      }
+    }
+
+    // r[verify ui.render]
+    web = webapp 'Ledger UI' {
+      description 'Web frontend for account status and login.'
+    }
+  }
+}

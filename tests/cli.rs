@@ -1124,12 +1124,12 @@ public class SettlementTests
 }
 
 #[test]
-fn issue_5_and_6_end_to_end_carried_by_and_source_group_junit() {
+fn issue_5_and_6_end_to_end_likec4_and_source_group_junit() {
     let project = Project::from_fixture();
     project.write(
         "anchr.toml",
         r#"pages = ["docs/req.md"]
-carried-by = "carried-by.json"
+sources = ["architecture/**/*.c4"]
 
 [[source]]
 globs = ["ui/tests/**/*.test.ts{,x}"]
@@ -1153,25 +1153,47 @@ junit = ["ui/junit-bun.xml"]
         r#"<testsuites><testsuite name="ui/tests/app.test.ts"><testcase name="renders status"/></testsuite></testsuites>"#,
     );
     project.write(
-        "carried-by.json",
-        r#"{"web.frontend": ["ui.omitted", "arch.unlinked", "no.such.req"]}"#,
+        "architecture/ledger.c4",
+        r"specification { element webapp }
+model {
+  web = webapp 'Web' {
+    // r[verify ui.omitted]
+    frontend = webapp 'Frontend' {
+      metadata {
+        requirements ['arch.unlinked', 'no.such.req']
+      }
+    }
+  }
+}
+",
     );
 
-    // Unknown requirement id in carried-by.json fails `anchr check`.
+    // Unknown requirement id in .c4 fails `anchr check` with exact file:line.
     let bad_check = project.anchr(&["check"]);
     assert_eq!(bad_check.code, 1, "{}{}", bad_check.out, bad_check.err);
     assert!(
         bad_check
             .out
-            .contains("carried-by element `web.frontend` names no requirement `no.such.req`"),
+            .contains("architecture/ledger.c4:7: LikeC4 element `web.frontend` names no requirement `no.such.req`"),
         "{}",
         bad_check.out
     );
 
-    // Fix carried-by.json; omitted file from non-empty source-group JUnit fails `evidence` as no-evidence.
+    // Fix .c4; omitted file from non-empty source-group JUnit fails `evidence` as no-evidence.
     project.write(
-        "carried-by.json",
-        r#"{"web.frontend": ["ui.omitted", "arch.unlinked"]}"#,
+        "architecture/ledger.c4",
+        r"specification { element webapp }
+model {
+  web = webapp 'Web' {
+    // r[verify ui.omitted]
+    frontend = webapp 'Frontend' {
+      metadata {
+        requirements ['arch.unlinked']
+      }
+    }
+  }
+}
+",
     );
     let ev = project.anchr(&["evidence"]);
     assert_eq!(ev.code, 1, "{}{}", ev.out, ev.err);
@@ -1182,7 +1204,7 @@ junit = ["ui/junit-bun.xml"]
         ev.out
     );
 
-    // Report (text + JSON) and preview surface `carried-by` elements.
+    // Report (text + JSON) and preview surface `carried-by` elements from `.c4`.
     let rep_text = project.anchr(&["report"]);
     assert_eq!(rep_text.code, 0, "{}", rep_text.err);
     assert!(

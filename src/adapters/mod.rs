@@ -1,6 +1,7 @@
 //! Source language adapters, all parsed with `tree-sitter`.
 
 pub mod csharp;
+pub mod likec4;
 pub mod quint;
 pub mod rust;
 pub mod shell;

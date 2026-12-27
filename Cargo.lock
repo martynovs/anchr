@@ -26,6 +26,7 @@ dependencies = [
  "tree-sitter",
  "tree-sitter-bash",
  "tree-sitter-c-sharp",
+ "tree-sitter-likec4",
  "tree-sitter-quint",
  "tree-sitter-rust",
  "tree-sitter-tlaplus",
@@ -533,6 +534,16 @@ name = "tree-sitter-language"
 version = "0.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d0af592be68c579aa78a16846bd19422978c3c52e438523d45ff5d1bff1f9d4a"
+
+[[package]]
+name = "tree-sitter-likec4"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c9f39a8a2d5c28ab57ee99f8a85a5993749b492ce868c9b3a2cdac07292fdf86"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
 
 [[package]]
 name = "tree-sitter-quint"

@@ -35,7 +35,7 @@ fn default_profile_writes_junit() {}
 
 ## Config (`anchr.toml`)
 
-Paths and globs are relative to the config file's directory (`--config <path>` overrides it). Empty globs and unknown keys are errors (exit 2). Adapters are inferred from each file's extension (`.rs`, `.cs`, `.js`/`.jsx`/`.mjs`/`.cjs`/`.ts`/`.tsx`/`.mts`/`.cts`, `.qnt`, `.tla`/`.cfg`, `.tsp`, `.sh`/`.bash`); use `[[source]]` only when a group needs `case-words`, custom `test-attributes`, or an explicit `adapter` override.
+Paths and globs are relative to the config file's directory (`--config <path>` overrides it). Empty globs and unknown keys are errors (exit 2). Adapters are inferred from each file's extension (`.rs`, `.cs`, `.js`/`.jsx`/`.mjs`/`.cjs`/`.ts`/`.tsx`/`.mts`/`.cts`, `.qnt`, `.tla`/`.cfg`, `.tsp`, `.c4`, `.sh`/`.bash`); use `[[source]]` only when a group needs `case-words`, custom `test-attributes`, per-group `junit`, or an explicit `adapter` override.
 
 ```toml
 pages = ["docs/**/*.md"]
@@ -96,6 +96,7 @@ Worst first: `failed` → `no-evidence` → `unlinked` → `not-evaluated` → `
 | `typescript` (`js`, `javascript`, `ts`, `mjs`) | `//`, `/* */` | `test`/`it` inside `describe`/`test.describe`, or standalone `{` block | JUnit (`bun test`, Playwright, Vitest, Jest) or `recorded` for `{` blocks |
 | `quint` | `//`, `/* */` | `val` (`val`, `pure val`) | `recorded` |
 | `typespec` | `//`, `/* */` | `op` or `model` (`@decorator`s allowed between) | `recorded` |
+| `likec4` (`c4`) | `//`, `/* */`, `metadata { requirements ... }` | LikeC4 element or `extend` block (nested FQN) | `carried-by` (architecture ownership) |
 | `tla` | `\*`, `(* *)` | `Name ==` / `Name ≜` in `.tla`; header/directives in `.cfg` | `recorded` |
 | `shell` | `#` | command opening with a configured `case-words` entry | `recorded` |
 

@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::Path;
 
-use anchr::adapters::{csharp, quint, rust, shell, tla, typescript, typespec};
+use anchr::adapters::{csharp, likec4, quint, rust, shell, tla, typescript, typespec};
 use anchr::config::Adapter;
 use anchr::link::Link;
 use tempfile::TempDir;
@@ -1020,4 +1020,64 @@ check_case "bad id"
     );
     assert!(links.is_empty());
     assert!(findings.is_empty());
+}
+
+// r[verify adapter.likec4]
+#[test]
+fn likec4_links_elements_extend_and_metadata_requirements() {
+    let text = r"
+specification {
+  element service
+}
+model {
+  ruex = service 'ruex' {
+    // r[verify api.gateway]
+    // intervening comment
+    gateway = service 'Gateway' {
+      metadata {
+        requirements ['api.health', 'api.account']
+        owner 'platform'
+      }
+    }
+
+    // r[verify bad.blank]
+
+    accounts = service 'Accounts' {
+      metadata {
+        requirements 'acc.balance'
+      }
+    }
+
+    // r[verify bad.rel]
+    gateway -> accounts 'calls'
+
+    // r[verify bad.meta]
+    worker = service 'Worker' {
+      metadata {
+        requirements ['Bad_Id']
+      }
+    }
+  }
+
+  // r[verify ext.req]
+  extend ruex.gateway {
+    description 'extended'
+  }
+}
+// r[verify bad.eof]
+";
+    let (carries, findings) = likec4::scan("architecture/ruex.c4", text);
+    let pairs: Vec<(String, String)> = carries.into_iter().map(|c| (c.element, c.id)).collect();
+    assert_eq!(
+        pairs,
+        [
+            ("ruex.gateway".into(), "api.gateway".into()),
+            ("ruex.gateway".into(), "api.health".into()),
+            ("ruex.gateway".into(), "api.account".into()),
+            ("ruex.accounts".into(), "acc.balance".into()),
+            ("ruex.worker".into(), "bad.meta".into()),
+            ("ruex.gateway".into(), "ext.req".into()),
+        ]
+    );
+    assert_eq!(findings.len(), 4, "{findings:?}");
 }

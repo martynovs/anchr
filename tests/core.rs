@@ -320,6 +320,7 @@ case-words = ["check_case", "run_case"]
     assert_eq!(Adapter::from_path("a.tla"), Some(Adapter::Tla));
     assert_eq!(Adapter::from_path("a.cfg"), Some(Adapter::Tla));
     assert_eq!(Adapter::from_path("a.tsp"), Some(Adapter::TypeSpec));
+    assert_eq!(Adapter::from_path("a.c4"), Some(Adapter::LikeC4));
     assert_eq!(Adapter::from_path("a.sh"), Some(Adapter::Shell));
     assert_eq!(Adapter::from_path("a.bash"), Some(Adapter::Shell));
     assert_eq!(Adapter::from_path("a.unknown"), None);
@@ -1093,31 +1094,33 @@ fn issue_6_brace_globs_and_source_group_junit_omission() {
 }
 
 #[test]
-fn issue_5_carried_by_parse_and_check() {
-    use anchr::carried::CarriedBy;
-    use anchr::check::check_carried_by;
-
-    let _ = CarriedBy::parse("c.json", "not json").unwrap_err();
-    let (carried, findings) = CarriedBy::parse(
-        "carried-by.json",
-        r#"{"api.gateway": ["req.ok", "req.missing", "Bad_Id"], "worker": ["req.ok"]}"#,
-    )
-    .unwrap();
-    assert_eq!(findings.len(), 1);
-    assert!(findings[0].to_string().contains("malformed requirement id"));
-    assert_eq!(carried.carriers_of("req.ok"), ["api.gateway", "worker"]);
-    assert!(carried.carriers_of("req.none").is_empty());
+fn issue_5_likec4_carries_check() {
+    use anchr::adapters::likec4::Carry;
+    use anchr::check::check_carries;
 
     let reqs = vec![Requirement {
         id: "req.ok".into(),
         file: "p.md".into(),
         line: 1,
     }];
-    let missing = check_carried_by(&reqs, &carried);
+    let carries = vec![
+        Carry {
+            id: "req.ok".into(),
+            element: "api.gateway".into(),
+            file: "arch/model.c4".into(),
+            line: 5,
+        },
+        Carry {
+            id: "req.missing".into(),
+            element: "api.gateway".into(),
+            file: "arch/model.c4".into(),
+            line: 9,
+        },
+    ];
+    let missing = check_carries(&reqs, &carries);
     assert_eq!(missing.len(), 1);
-    assert!(
-        missing[0]
-            .to_string()
-            .contains("carried-by element `api.gateway` names no requirement `req.missing`")
+    assert_eq!(
+        missing[0].to_string(),
+        "arch/model.c4:9: LikeC4 element `api.gateway` names no requirement `req.missing`"
     );
 }

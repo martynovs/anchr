@@ -1,0 +1,134 @@
+specification {
+  element actor {
+    style {
+      shape person
+    }
+  }
+  element system
+  element component
+  element artifact {
+    style {
+      shape document
+    }
+  }
+  relationship reads {
+    line solid
+  }
+  relationship writes {
+    line dashed
+  }
+}
+
+model {
+  developer = actor 'Developer / Agent' {
+    description 'Authors requirements in Markdown, links them in tests and proofs, and reviews reports.'
+  }
+
+  ci = system 'CI Pipeline' {
+    description 'Runs test suites (nextest, dotnet test, bun, Playwright) and publishes JUnit XML artifacts.'
+  }
+
+  forge = system 'Git Forge' {
+    description 'Hosts the repository (GitHub, GitLab, Codeberg, Bitbucket) for clickable source links.'
+  }
+
+  pages = artifact 'Markdown Pages' {
+    description 'Specification documents defining requirement markers.'
+  }
+
+  sources = artifact 'Tests & Proofs' {
+    description 'Source files in Rust, C#, JS/TS, Quint, TypeSpec, TLA+, LikeC4, and Shell.'
+  }
+
+  junit = artifact 'JUnit XML' {
+    description 'Test runner outcome reports produced locally or downloaded from CI.'
+  }
+
+  anchr = system 'anchr' {
+    description 'Links Markdown requirements to tests, proofs, and architecture elements, and evaluates them against JUnit XML.'
+
+    config = component 'Config & Globs' {
+      description 'Loads anchr.toml, expands brace globs, infers adapters, and resolves forge URLs.'
+      metadata {
+        requirements ['config.schema']
+      }
+    }
+
+    page_scanner = component 'Page Scanner' {
+      description 'Scans Markdown pages for heading and inline requirement markers outside code fences.'
+      metadata {
+        requirements ['markers.id-grammar', 'markers.pages']
+      }
+    }
+
+    adapters = component 'Tree-Sitter Adapters' {
+      description 'Parses Rust, C#, JS/TS, Quint, TypeSpec, TLA+, LikeC4, and Shell files for verify markers and architecture ownership.'
+      metadata {
+        requirements [
+          'adapter.rust.links',
+          'adapter.rust.targets',
+          'adapter.csharp.links',
+          'adapter.typescript.links',
+          'adapter.typescript.blocks',
+          'adapter.recorded.quint',
+          'adapter.recorded.typespec',
+          'adapter.recorded.tla',
+          'adapter.recorded.shell',
+          'adapter.likec4'
+        ]
+      }
+    }
+
+    junit_reader = component 'JUnit Reader' {
+      description 'Reads and merges JUnit XML reports from files, directories, and globs.'
+      metadata {
+        requirements ['junit.parsing', 'cli.junit-paths']
+      }
+    }
+
+    evaluator = component 'Evaluator & Checker' {
+      description 'Computes requirement states, enforces the baseline ratchet, and validates links and architecture ownership.'
+      metadata {
+        requirements ['eval.states', 'check.baseline']
+      }
+    }
+
+    outputs = component 'Outputs (CLI / Preview / mdBook)' {
+      description 'Produces text/JSON reports, standalone HTML previews, and mdBook requirement cards.'
+      metadata {
+        requirements ['cli.mdbook']
+      }
+    }
+  }
+
+  developer -[writes]-> pages 'defines requirements'
+  developer -[writes]-> sources 'adds verify markers'
+  ci -[writes]-> junit 'uploads test results'
+
+  anchr.config -[reads]-> pages 'selects pages'
+  anchr.config -[reads]-> sources 'selects sources'
+  anchr.config -[reads]-> junit 'selects reports'
+
+  anchr.page_scanner -[reads]-> pages 'extracts requirements'
+  anchr.adapters -[reads]-> sources 'extracts links & carries'
+  anchr.junit_reader -[reads]-> junit 'parses test outcomes'
+
+  anchr.page_scanner -[writes]-> anchr.evaluator 'requirements'
+  anchr.adapters -[writes]-> anchr.evaluator 'links & carried-by'
+  anchr.junit_reader -[writes]-> anchr.evaluator 'test outcomes'
+  anchr.evaluator -[writes]-> anchr.outputs 'evaluated entries'
+  anchr.outputs -[reads]-> forge 'source file links'
+}
+
+views {
+  view system {
+    title 'System Context'
+    include developer, ci, forge, pages, sources, junit, anchr
+  }
+
+  view components of anchr {
+    title 'anchr Components'
+    include *
+    include pages, sources, junit, forge
+  }
+}

@@ -100,6 +100,55 @@ large-files:
             | awk '{printf "  %6s lines  %7.1f KB  %s\n",$1,$2/1024,$3}'
     fi
 
+# Validate architecture/*.c4 with LikeC4 and update Mermaid blocks in mdbook/architecture.md
+# (`just architecture ui` starts the interactive LikeC4 viewer; `just architecture check` verifies freshness).
+architecture mode="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if likec4 --version >/dev/null 2>&1; then
+        likec4_cmd=(likec4)
+    else
+        likec4_cmd=(mise x npm:likec4 -- likec4)
+    fi
+    if [ "{{ mode }}" = "ui" ]; then
+        exec "${likec4_cmd[@]}" start --no-use-dot architecture
+    fi
+    "${likec4_cmd[@]}" validate architecture
+    rm -rf tmp/architecture && mkdir -p tmp/architecture
+    "${likec4_cmd[@]}" gen mermaid --no-use-dot architecture -o tmp/architecture
+    page="mdbook/architecture.md"
+    for view in system components; do
+        mmd="tmp/architecture/${view}.mmd"
+        if [ ! -f "$mmd" ]; then
+            echo "architecture: missing generated $mmd" >&2
+            exit 1
+        fi
+        begin="<!-- generated:begin architecture-${view} -->"
+        end="<!-- generated:end architecture-${view} -->"
+        out="tmp/architecture/${view}.page.md"
+        awk -v begin="$begin" -v end="$end" -v mmd="$mmd" '
+            $0 == begin {
+                print
+                print "```mermaid"
+                while ((getline line < mmd) > 0) print line
+                close(mmd)
+                print "```"
+                skip = 1
+                next
+            }
+            $0 == end { skip = 0; print; next }
+            !skip { print }
+        ' "$page" > "$out"
+        if [ "{{ mode }}" = "check" ]; then
+            if ! diff -u "$page" "$out" >/dev/null; then
+                echo "architecture: $page block architecture-${view} is stale; run just architecture" >&2
+                exit 1
+            fi
+        else
+            mv "$out" "$page"
+        fi
+    done
+
 # Download the JUnit XML artifact from the latest completed GitHub CI run on the configured
 # `[forge].branch` (or an explicit `branch` override, e.g. for a PR).
 ci-junit dest="tmp/ci-junit" branch="":
