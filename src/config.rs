@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-/// The language adapter that reads a source group.
+/// The language adapter that reads a source file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Adapter {
@@ -20,11 +20,29 @@ pub enum Adapter {
     Shell,
 }
 
-/// A group of source files one adapter reads.
+impl Adapter {
+    /// Infers the adapter from a file's extension.
+    pub fn from_path(path: &str) -> Option<Self> {
+        let ext = Path::new(path).extension()?.to_str()?;
+        match ext.to_ascii_lowercase().as_str() {
+            "rs" => Some(Self::Rust),
+            "ts" | "tsx" | "mts" | "cts" => Some(Self::TypeScript),
+            "qnt" => Some(Self::Quint),
+            "tla" | "cfg" => Some(Self::Tla),
+            "tsp" => Some(Self::TypeSpec),
+            "mjs" => Some(Self::Mjs),
+            "sh" | "bash" => Some(Self::Shell),
+            _ => None,
+        }
+    }
+}
+
+/// A group of source files with optional adapter override or per-group settings.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Source {
-    pub adapter: Adapter,
+    #[serde(default)]
+    pub adapter: Option<Adapter>,
     pub globs: Vec<String>,
     /// The attribute paths that make a Rust fn a test.
     #[serde(default = "default_attributes", rename = "test-attributes")]
@@ -34,7 +52,7 @@ pub struct Source {
     pub case_words: Vec<String>,
 }
 
-fn default_attributes() -> Vec<String> {
+pub(crate) fn default_attributes() -> Vec<String> {
     vec!["test".to_string(), "tokio::test".to_string()]
 }
 
@@ -43,9 +61,15 @@ fn default_attributes() -> Vec<String> {
 #[serde(deny_unknown_fields)]
 pub struct Config {
     pub pages: Vec<String>,
-    pub baseline: String,
+    #[serde(default)]
+    pub baseline: Option<String>,
     #[serde(default)]
     pub junit: Vec<String>,
+    /// Flat source globs whose adapter is inferred from each file's extension.
+    #[serde(default, rename = "sources")]
+    pub globs: Vec<String>,
+    /// Optional `[[source]]` groups for per-glob options (`case-words`, `test-attributes`) or
+    /// explicit `adapter` overrides.
     #[serde(default, rename = "source")]
     pub sources: Vec<Source>,
 }
@@ -54,7 +78,7 @@ impl Config {
     pub fn parse(text: &str) -> Result<Self, String> {
         let config: Self = toml::from_str(text).map_err(|e| e.to_string())?;
         for source in &config.sources {
-            if source.adapter == Adapter::Shell && source.case_words.is_empty() {
+            if source.adapter == Some(Adapter::Shell) && source.case_words.is_empty() {
                 return Err("`shell` source requires non-empty `case-words`".to_string());
             }
         }

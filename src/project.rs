@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use crate::adapters;
 use crate::baseline::Baseline;
 use crate::check::{check, collect_pages};
-use crate::config::{Adapter, Config, expand};
+use crate::config::{Adapter, Config, default_attributes, expand};
 use crate::evaluate::{Entry, evaluate};
 use crate::finding::Finding;
 use crate::junit::Junit;
@@ -21,14 +21,39 @@ pub struct Project {
     pub requirements: Vec<Requirement>,
     pub links: Vec<Link>,
     pub baseline: Baseline,
-    /// The baseline's path.
-    pub baseline_path: PathBuf,
+    /// The baseline's path, if configured.
+    pub baseline_path: Option<PathBuf>,
     /// What reading the pages, the sources and the baseline found wrong.
     pub findings: Vec<Finding>,
 }
 
 fn read(path: &Path) -> Result<String, String> {
     fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))
+}
+
+fn scan_file(
+    root: &Path,
+    file: &str,
+    explicit: Option<Adapter>,
+    test_attributes: &[String],
+    case_words: &[String],
+) -> Result<(Vec<Link>, Vec<Finding>), String> {
+    let adapter = explicit
+        .or_else(|| Adapter::from_path(file))
+        .ok_or_else(|| format!("cannot infer adapter for `{file}`: unknown extension"))?;
+    if adapter == Adapter::Shell && case_words.is_empty() {
+        return Err(format!("`shell` source `{file}` requires `case-words`"));
+    }
+    let text = read(&root.join(file))?;
+    Ok(match adapter {
+        Adapter::Rust => adapters::rust::scan(root, file, &text, test_attributes),
+        Adapter::TypeScript => adapters::typescript::scan(file, &text),
+        Adapter::Quint => adapters::quint::scan(file, &text),
+        Adapter::Tla => adapters::tla::scan(file, &text),
+        Adapter::TypeSpec => adapters::typespec::scan(file, &text),
+        Adapter::Mjs => adapters::mjs::scan(file, &text),
+        Adapter::Shell => adapters::shell::scan(file, &text, case_words),
+    })
 }
 
 impl Project {
@@ -46,35 +71,50 @@ impl Project {
                 if !seen.insert(file.clone()) {
                     continue;
                 }
-                let text = read(&root.join(&file))?;
-                let (found, problems) = match source.adapter {
-                    Adapter::Rust => {
-                        adapters::rust::scan(root, &file, &text, &source.test_attributes)
-                    }
-                    Adapter::TypeScript => adapters::typescript::scan(&file, &text),
-                    Adapter::Quint => adapters::quint::scan(&file, &text),
-                    Adapter::Tla => adapters::tla::scan(&file, &text),
-                    Adapter::TypeSpec => adapters::typespec::scan(&file, &text),
-                    Adapter::Mjs => adapters::mjs::scan(&file, &text),
-                    Adapter::Shell => adapters::shell::scan(&file, &text, &source.case_words),
-                };
+                let (found, problems) = scan_file(
+                    root,
+                    &file,
+                    source.adapter,
+                    &source.test_attributes,
+                    &source.case_words,
+                )?;
                 links.extend(found);
                 findings.extend(problems);
             }
         }
-        let baseline_path = root.join(&config.baseline);
-        let (baseline, problems) = match fs::read_to_string(&baseline_path) {
-            Ok(text) => Baseline::parse(&config.baseline, &text),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (
+        let defaults = default_attributes();
+        for file in expand(root, &config.globs)? {
+            if !seen.insert(file.clone()) {
+                continue;
+            }
+            let (found, problems) = scan_file(root, &file, None, &defaults, &[])?;
+            links.extend(found);
+            findings.extend(problems);
+        }
+        let (baseline, baseline_path) = if let Some(rel) = &config.baseline {
+            let path = root.join(rel);
+            let (base, problems) = match fs::read_to_string(&path) {
+                Ok(text) => Baseline::parse(rel, &text),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => (
+                    Baseline {
+                        file: rel.clone(),
+                        ids: Vec::new(),
+                    },
+                    Vec::new(),
+                ),
+                Err(e) => return Err(format!("cannot read {}: {e}", path.display())),
+            };
+            findings.extend(problems);
+            (base, Some(path))
+        } else {
+            (
                 Baseline {
-                    file: config.baseline.clone(),
+                    file: String::new(),
                     ids: Vec::new(),
                 },
-                Vec::new(),
-            ),
-            Err(e) => return Err(format!("cannot read {}: {e}", baseline_path.display())),
+                None,
+            )
         };
-        findings.extend(problems);
         Ok(Self {
             pages,
             requirements,

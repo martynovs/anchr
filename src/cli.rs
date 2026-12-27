@@ -244,17 +244,21 @@ pub(crate) fn read_junit(
 }
 
 fn write_baseline(out: &mut dyn Write, project: &Project) -> Result<u8, String> {
+    let baseline_path = project
+        .baseline_path
+        .as_ref()
+        .ok_or("no `baseline` path configured in anchr.toml")?;
     let ids: Vec<String> = project
         .evaluate(None)
         .into_iter()
         .filter(|e| e.cases.is_empty() && e.state == State::Unlinked)
         .map(|e| e.requirement.id)
         .collect();
-    if let Some(dir) = project.baseline_path.parent() {
+    if let Some(dir) = baseline_path.parent() {
         fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     }
-    fs::write(&project.baseline_path, baseline::render(&ids))
-        .map_err(|e| format!("cannot write {}: {e}", project.baseline_path.display()))?;
+    fs::write(baseline_path, baseline::render(&ids))
+        .map_err(|e| format!("cannot write {}: {e}", baseline_path.display()))?;
     drop(writeln!(
         out,
         "baseline: {} requirements in {}",

@@ -1,32 +1,17 @@
 pages = ["docs/requirements.md"]
-baseline = "baseline.txt"
-junit = ["junit.xml", "ui/junit-bun.xml", "ui/junit-playwright.xml"]
+junit = ["junit.xml", "ui/junit-*.xml"]
+sources = [
+  "src/**/*.rs",
+  "tests/**/*.rs",
+  "ui/tests/**/*.test.ts",
+  "ui/e2e/**/*.spec.ts",
+  "contracts/**/*.tsp",
+  "models/**/*.qnt",
+  "models/**/*.tla",
+  "models/**/*.cfg",
+  "scripts/**/*.mjs",
+]
 
 [[source]]
-adapter = "rust"
-globs = ["src/**/*.rs", "tests/**/*.rs"]
-
-[[source]]
-adapter = "typescript"
-globs = ["ui/tests/**/*.test.ts", "ui/e2e/**/*.spec.ts"]
-
-[[source]]
-adapter = "typespec"
-globs = ["contracts/**/*.tsp"]
-
-[[source]]
-adapter = "quint"
-globs = ["models/**/*.qnt"]
-
-[[source]]
-adapter = "tla"
-globs = ["models/**/*.tla", "models/**/*.cfg"]
-
-[[source]]
-adapter = "mjs"
-globs = ["scripts/**/*.mjs"]
-
-[[source]]
-adapter = "shell"
 globs = ["scripts/**/*.sh"]
 case-words = ["check_case"]

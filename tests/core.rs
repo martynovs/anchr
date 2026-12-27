@@ -182,18 +182,17 @@ test-attributes = ["test", "quint_run"]
 "#;
     let config = Config::parse(full).unwrap();
     assert_eq!(config.pages, ["handbook/**/*.md"]);
-    assert_eq!(config.baseline, "just/anchr/baseline.txt");
+    assert_eq!(config.baseline.as_deref(), Some("just/anchr/baseline.txt"));
     assert_eq!(config.junit, ["target/**/junit.xml"]);
     assert_eq!(config.sources.len(), 2);
     assert_eq!(config.sources[0].test_attributes, ["test", "tokio::test"]);
     assert_eq!(config.sources[1].test_attributes, ["test", "quint_run"]);
-    assert_eq!(config.sources[0].adapter, Adapter::Rust);
+    assert_eq!(config.sources[0].adapter, Some(Adapter::Rust));
 
-    let minimal = Config::parse("pages = [\"a.md\"]\nbaseline = \"b.txt\"\n").unwrap();
-    assert!(minimal.junit.is_empty() && minimal.sources.is_empty());
+    let minimal = Config::parse("pages = [\"a.md\"]\n").unwrap();
+    assert!(minimal.baseline.is_none() && minimal.junit.is_empty() && minimal.sources.is_empty());
 
     let _ = Config::parse("baseline = \"b\"\n").unwrap_err();
-    let _ = Config::parse("pages = []\n").unwrap_err();
     let _ = Config::parse("pages = []\nbaseline = \"b\"\nbaselne = \"c\"\n").unwrap_err();
     let _ = Config::parse(
         "pages = []\nbaseline = \"b\"\n[[source]]\nadapter = \"cobol\"\nglobs = []\n",
@@ -269,19 +268,29 @@ globs = ["scripts/*.sh"]
 case-words = ["check_case", "run_case"]
 "#;
     let config = Config::parse(all_adapters).unwrap();
-    let adapters: Vec<Adapter> = config.sources.iter().map(|s| s.adapter).collect();
+    let adapters: Vec<Option<Adapter>> = config.sources.iter().map(|s| s.adapter).collect();
     assert_eq!(
         adapters,
         [
-            Adapter::TypeScript,
-            Adapter::Quint,
-            Adapter::Tla,
-            Adapter::TypeSpec,
-            Adapter::Mjs,
-            Adapter::Shell,
+            Some(Adapter::TypeScript),
+            Some(Adapter::Quint),
+            Some(Adapter::Tla),
+            Some(Adapter::TypeSpec),
+            Some(Adapter::Mjs),
+            Some(Adapter::Shell),
         ]
     );
     assert_eq!(config.sources[5].case_words, ["check_case", "run_case"]);
+
+    assert_eq!(Adapter::from_path("a.rs"), Some(Adapter::Rust));
+    assert_eq!(Adapter::from_path("a.test.ts"), Some(Adapter::TypeScript));
+    assert_eq!(Adapter::from_path("a.qnt"), Some(Adapter::Quint));
+    assert_eq!(Adapter::from_path("a.tla"), Some(Adapter::Tla));
+    assert_eq!(Adapter::from_path("a.cfg"), Some(Adapter::Tla));
+    assert_eq!(Adapter::from_path("a.tsp"), Some(Adapter::TypeSpec));
+    assert_eq!(Adapter::from_path("a.mjs"), Some(Adapter::Mjs));
+    assert_eq!(Adapter::from_path("a.sh"), Some(Adapter::Shell));
+    assert_eq!(Adapter::from_path("a.unknown"), None);
 
     let missing_words = "pages = [\"a.md\"]\nbaseline = \"b.txt\"\n[[source]]\nadapter = \"shell\"\nglobs = [\"a.sh\"]\n";
     assert!(
@@ -782,6 +791,25 @@ fn project_load_check_and_evaluate() {
     let entries = load(&dir).unwrap().evaluate(None);
     assert_eq!(entries[0].links.len(), 1);
     assert_eq!(entries[1].links.len(), 0);
+
+    // Unknown extension or shell without case-words in flat `sources` returns an error.
+    let bad_ext_dir = make(&[("docs/a.md", "r[a]\nText.\n"), ("src/a.txt", "")]);
+    let bad_ext_cfg =
+        Config::parse("pages = [\"docs/*.md\"]\nsources = [\"src/*.txt\"]\n").unwrap();
+    assert!(
+        Project::load(&bad_ext_cfg, bad_ext_dir.path())
+            .unwrap_err()
+            .contains("unknown extension")
+    );
+
+    let bad_sh_dir = make(&[("docs/a.md", "r[a]\nText.\n"), ("scripts/a.sh", "")]);
+    let bad_sh_cfg =
+        Config::parse("pages = [\"docs/*.md\"]\nsources = [\"scripts/*.sh\"]\n").unwrap();
+    assert!(
+        Project::load(&bad_sh_cfg, bad_sh_dir.path())
+            .unwrap_err()
+            .contains("case-words")
+    );
 }
 
 // --- report ---

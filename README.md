@@ -35,40 +35,26 @@ fn default_profile_writes_junit() {}
 
 ## Config (`anchr.toml`)
 
-Paths and globs are relative to the config file's directory (`--config <path>` overrides it). Empty globs and unknown keys are errors (exit 2). A file matched by multiple `[[source]]` groups is read once, by the first.
+Paths and globs are relative to the config file's directory (`--config <path>` overrides it). Empty globs and unknown keys are errors (exit 2). Adapters are inferred from each file's extension (`.rs`, `.ts`/`.tsx`, `.qnt`, `.tla`/`.cfg`, `.tsp`, `.mjs`, `.sh`); use `[[source]]` only when a group needs `case-words`, custom `test-attributes`, or an explicit `adapter` override.
 
 ```toml
 pages = ["docs/**/*.md"]
-baseline = "baseline.txt"
-junit = ["target/nextest/default/junit.xml"] # optional
+baseline = "baseline.txt"                    # optional
+junit = ["target/nextest/default/junit.xml"] # optional; default JUnit reports when --junit is omitted
+sources = [
+  "crates/*/src/**/*.rs",
+  "crates/*/tests/**/*.rs",
+  "web/**/*.test.ts",
+  "e2e/**/*.spec.ts",
+  "specs/**/*.qnt",
+  "specs/**/*.tla",
+  "specs/**/*.cfg",
+  "api/**/*.tsp",
+  "scripts/**/*.mjs",
+]
 
+# Optional per-glob overrides (e.g. shell case words or custom Rust test attributes):
 [[source]]
-adapter = "rust"
-globs = ["crates/*/src/**/*.rs", "crates/*/tests/**/*.rs"]
-# test-attributes = ["test", "tokio::test"]
-
-[[source]]
-adapter = "typescript"
-globs = ["web/**/*.test.ts", "e2e/**/*.spec.ts"]
-
-[[source]]
-adapter = "quint"
-globs = ["specs/**/*.qnt"]
-
-[[source]]
-adapter = "tla"
-globs = ["specs/**/*.tla", "specs/**/*.cfg"]
-
-[[source]]
-adapter = "typespec"
-globs = ["api/**/*.tsp"]
-
-[[source]]
-adapter = "mjs"
-globs = ["scripts/**/*.mjs"]
-
-[[source]]
-adapter = "shell"
 globs = ["scripts/**/*.sh"]
 case-words = ["check_case"]
 ```
