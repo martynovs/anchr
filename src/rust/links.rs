@@ -6,19 +6,8 @@ use super::lex::{Line, lex};
 use super::target::{Located, locate};
 use crate::finding::Finding;
 use crate::id;
-
-/// A requirement a test proves, the test named as nextest names it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Link {
-    pub id: String,
-    /// The file and line of the marker.
-    pub file: String,
-    pub line: usize,
-    /// The test's binary id, the first part of nextest's name for it.
-    pub binary: String,
-    /// The test's module path and fn name, the rest of it.
-    pub name: String,
-}
+pub use crate::link::Link;
+use crate::link::verify_marker;
 
 /// Reads the links of one file, `file` relative to `root`. `attributes` are the paths of the
 /// attributes that make a fn a test: `test`, `tokio::test`.
@@ -171,13 +160,13 @@ impl Scanner<'_> {
                     let mut path = found.modules.clone();
                     path.extend(self.modules.iter().map(|(module, _)| module.clone()));
                     path.push(name.to_string());
-                    self.links.push(Link {
+                    self.links.push(Link::test(
                         id,
-                        file: self.file.to_string(),
+                        self.file,
                         line,
-                        binary: found.binary.clone(),
-                        name: path.join("::"),
-                    });
+                        &found.binary,
+                        path.join("::"),
+                    ));
                 }
                 Err(message) => self
                     .findings
@@ -214,11 +203,6 @@ impl Scanner<'_> {
             previous = token;
         }
     }
-}
-
-/// The id of a comment that is exactly `r[verify <id>]`.
-fn verify_marker(comment: &str) -> Option<&str> {
-    comment.strip_prefix("r[verify ")?.strip_suffix(']')
 }
 
 /// `tokio::test` of `#[tokio::test(flavor = "multi_thread")]`.

@@ -6,8 +6,8 @@ use std::fmt;
 use serde::Serialize;
 
 use crate::junit::{Junit, Lookup, Outcome};
+use crate::link::Link;
 use crate::pages::Requirement;
-use crate::rust::links::Link;
 
 /// What the run knows of a requirement. Declared worst first: a requirement or a parent takes the
 /// smallest state of its links or its cases.
@@ -18,6 +18,7 @@ pub enum State {
     NoEvidence,
     Unlinked,
     NotEvaluated,
+    Recorded,
     Satisfied,
 }
 
@@ -28,6 +29,7 @@ impl fmt::Display for State {
             State::NoEvidence => "no-evidence",
             State::Unlinked => "unlinked",
             State::NotEvaluated => "not-evaluated",
+            State::Recorded => "recorded",
             State::Satisfied => "satisfied",
         })
     }
@@ -43,12 +45,21 @@ pub struct Entry {
     pub cases: Vec<String>,
 }
 
-/// The state of one link. Without a JUnit, a link is not evaluated.
+/// The state of one link. A recorded proof is always `recorded`; without a JUnit, a runnable test
+/// link is `not-evaluated`.
 pub fn link_state(link: &Link, junit: Option<&Junit>) -> State {
+    if link.recorded {
+        return State::Recorded;
+    }
     let Some(junit) = junit else {
         return State::NotEvaluated;
     };
-    match junit.lookup(&link.binary, &link.name) {
+    let found = if link.path_suite {
+        junit.lookup_path(&link.binary, &link.name)
+    } else {
+        junit.lookup(&link.binary, &link.name)
+    };
+    match found {
         Lookup::Ran(Outcome::Passed) => State::Satisfied,
         Lookup::Ran(_) => State::Failed,
         Lookup::Skipped | Lookup::Absent => State::NotEvaluated,
@@ -96,7 +107,7 @@ pub fn evaluate(requirements: &[Requirement], links: &[Link], junit: Option<&Jun
 }
 
 /// The count of each state over the requirements that have no cases, in the order `satisfied`,
-/// `failed`, `no-evidence`, `not-evaluated`, `unlinked`.
+/// `failed`, `no-evidence`, `not-evaluated`, `recorded`, `unlinked`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 pub struct Counts {
     pub satisfied: usize,
@@ -105,6 +116,7 @@ pub struct Counts {
     pub no_evidence: usize,
     #[serde(rename = "not-evaluated")]
     pub not_evaluated: usize,
+    pub recorded: usize,
     pub unlinked: usize,
 }
 
@@ -117,6 +129,7 @@ impl Counts {
                 State::Failed => counts.failed += 1,
                 State::NoEvidence => counts.no_evidence += 1,
                 State::NotEvaluated => counts.not_evaluated += 1,
+                State::Recorded => counts.recorded += 1,
                 State::Unlinked => counts.unlinked += 1,
             }
         }
@@ -128,8 +141,13 @@ impl fmt::Display for Counts {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "satisfied {}, failed {}, no-evidence {}, not-evaluated {}, unlinked {}",
-            self.satisfied, self.failed, self.no_evidence, self.not_evaluated, self.unlinked
+            "satisfied {}, failed {}, no-evidence {}, not-evaluated {}, recorded {}, unlinked {}",
+            self.satisfied,
+            self.failed,
+            self.no_evidence,
+            self.not_evaluated,
+            self.recorded,
+            self.unlinked
         )
     }
 }
@@ -147,13 +165,7 @@ mod tests {
     }
 
     fn link(id: &str, binary: &str, name: &str) -> Link {
-        Link {
-            id: id.to_string(),
-            file: "t.rs".into(),
-            line: 1,
-            binary: binary.to_string(),
-            name: name.to_string(),
-        }
+        Link::test(id, "t.rs", 1, binary, name)
     }
 
     const XML: &str = r#"<testsuites><testsuite name="b">
@@ -326,7 +338,21 @@ mod tests {
         );
         assert_eq!(
             counts.to_string(),
-            "satisfied 1, failed 1, no-evidence 0, not-evaluated 0, unlinked 1"
+            "satisfied 1, failed 1, no-evidence 0, not-evaluated 0, recorded 0, unlinked 1"
+        );
+    }
+
+    #[test]
+    fn recorded_link_is_recorded_with_or_without_junit() {
+        let rec = Link::recorded("a", "specs/a.qnt", 3, "quint", "val ok");
+        assert_eq!(one(std::slice::from_ref(&rec), None), State::Recorded);
+        assert_eq!(
+            one(std::slice::from_ref(&rec), Some(&junit())),
+            State::Recorded
+        );
+        assert_eq!(
+            one(&[rec, link("a", "b", "passes")], Some(&junit())),
+            State::Recorded
         );
     }
 
@@ -337,6 +363,7 @@ mod tests {
             State::Failed,
             State::NoEvidence,
             State::NotEvaluated,
+            State::Recorded,
             State::Unlinked,
         ]
         .iter()
@@ -349,6 +376,7 @@ mod tests {
                 "failed",
                 "no-evidence",
                 "not-evaluated",
+                "recorded",
                 "unlinked"
             ]
         );

@@ -10,6 +10,14 @@ use serde::Deserialize;
 #[serde(rename_all = "lowercase")]
 pub enum Adapter {
     Rust,
+    TypeScript,
+    Quint,
+    #[serde(alias = "tla+", alias = "tlaplus")]
+    Tla,
+    TypeSpec,
+    Mjs,
+    #[serde(alias = "sh")]
+    Shell,
 }
 
 /// A group of source files one adapter reads.
@@ -18,9 +26,12 @@ pub enum Adapter {
 pub struct Source {
     pub adapter: Adapter,
     pub globs: Vec<String>,
-    /// The attribute paths that make a fn a test.
+    /// The attribute paths that make a Rust fn a test.
     #[serde(default = "default_attributes", rename = "test-attributes")]
     pub test_attributes: Vec<String>,
+    /// Opening words that identify a case line in a `shell` source.
+    #[serde(default, rename = "case-words")]
+    pub case_words: Vec<String>,
 }
 
 fn default_attributes() -> Vec<String> {
@@ -41,7 +52,13 @@ pub struct Config {
 
 impl Config {
     pub fn parse(text: &str) -> Result<Self, String> {
-        toml::from_str(text).map_err(|e| e.to_string())
+        let config: Self = toml::from_str(text).map_err(|e| e.to_string())?;
+        for source in &config.sources {
+            if source.adapter == Adapter::Shell && source.case_words.is_empty() {
+                return Err("`shell` source requires non-empty `case-words`".to_string());
+            }
+        }
+        Ok(config)
     }
 
     /// Reads the config at `path`; its directory is the project root.
@@ -177,5 +194,59 @@ test-attributes = ["test", "quint_run"]
         fs::create_dir_all(&root).unwrap();
         fs::write(root.join("a.md"), "").unwrap();
         assert_eq!(expand(&root, &["*.md".to_string()]).unwrap(), ["a.md"]);
+    }
+
+    #[test]
+    fn all_adapters_and_shell_case_words_are_parsed() {
+        let text = r#"
+pages = ["docs/*.md"]
+baseline = "b.txt"
+
+[[source]]
+adapter = "typescript"
+globs = ["web/**/*.test.ts"]
+
+[[source]]
+adapter = "quint"
+globs = ["specs/*.qnt"]
+
+[[source]]
+adapter = "tla+"
+globs = ["specs/*.tla"]
+
+[[source]]
+adapter = "typespec"
+globs = ["api/*.tsp"]
+
+[[source]]
+adapter = "mjs"
+globs = ["scripts/*.mjs"]
+
+[[source]]
+adapter = "shell"
+globs = ["scripts/*.sh"]
+case-words = ["check_case", "run_case"]
+"#;
+        let config = Config::parse(text).unwrap();
+        let adapters: Vec<Adapter> = config.sources.iter().map(|s| s.adapter).collect();
+        assert_eq!(
+            adapters,
+            [
+                Adapter::TypeScript,
+                Adapter::Quint,
+                Adapter::Tla,
+                Adapter::TypeSpec,
+                Adapter::Mjs,
+                Adapter::Shell,
+            ]
+        );
+        assert_eq!(config.sources[5].case_words, ["check_case", "run_case"]);
+
+        let missing_words = "pages = [\"a.md\"]\nbaseline = \"b.txt\"\n[[source]]\nadapter = \"shell\"\nglobs = [\"a.sh\"]\n";
+        assert!(
+            Config::parse(missing_words)
+                .unwrap_err()
+                .contains("case-words")
+        );
     }
 }

@@ -6,8 +6,8 @@ use std::collections::{BTreeMap, HashSet};
 use crate::baseline::Baseline;
 use crate::finding::Finding;
 use crate::id;
+use crate::link::Link;
 use crate::pages::{self, Requirement};
-use crate::rust::links::Link;
 
 /// The requirements of every page, with findings for malformed markers and for an id that a
 /// second page defines again. `pages` are (file, text); the first definition of an id wins.
@@ -99,13 +99,7 @@ mod tests {
     }
 
     fn link(id: &str) -> Link {
-        Link {
-            id: id.to_string(),
-            file: "t.rs".into(),
-            line: 9,
-            binary: "b".into(),
-            name: "n".into(),
-        }
+        Link::test(id, "t.rs", 9, "b", "n")
     }
 
     fn baseline(ids: &[&str]) -> Baseline {

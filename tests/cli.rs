@@ -406,8 +406,9 @@ fn report_without_a_junit_counts_a_linked_requirement_not_evaluated() {
     let run = project.anchr(&["report"]);
     assert_eq!(run.code, 0, "{}{}", run.out, run.err);
     assert!(
-        run.out
-            .starts_with("satisfied 0\nfailed 0\nno-evidence 0\nnot-evaluated 1\nunlinked 3\n"),
+        run.out.starts_with(
+            "satisfied 0\nfailed 0\nno-evidence 0\nnot-evaluated 1\nrecorded 0\nunlinked 3\n"
+        ),
         "{}",
         run.out
     );
@@ -513,4 +514,273 @@ fn junit_globs_that_match_nothing_fail_evidence_and_leave_report_unevaluated() {
     let report = project.anchr(&["report"]);
     assert_eq!(report.code, 0, "{}{}", report.out, report.err);
     assert!(report.out.contains("not-evaluated 1"), "{}", report.out);
+}
+
+#[test]
+fn typescript_adapter_evaluates_bun_test_and_playwright_junits() {
+    let dir = TempDir::new().unwrap();
+    let project = Project { dir };
+    project.write(
+        "anchr.toml",
+        r#"pages = ["docs/*.md"]
+baseline = "baseline.txt"
+
+[[source]]
+adapter = "typescript"
+globs = ["web/**/*.test.ts", "e2e/**/*.spec.ts"]
+"#,
+    );
+    project.write(
+        "docs/req.md",
+        r#"r[web.top]
+Top-level bun test.
+
+r[web.nested]
+Nested bun test.
+
+r[web.deleted]
+Deleted bun test.
+
+r[e2e.login]
+Playwright login.
+
+r[e2e.bad]
+Playwright failing test.
+"#,
+    );
+    project.write(
+        "web/tests/app.test.ts",
+        r#"import { describe, test } from "bun:test";
+
+// r[verify web.top]
+test("renders home", () => {});
+
+describe("auth", () => {
+  describe("session", () => {
+    // r[verify web.nested]
+    test("refreshes token", () => {});
+
+    // r[verify web.deleted]
+    test("was removed", () => {});
+  });
+});
+"#,
+    );
+    project.write(
+        "e2e/login.spec.ts",
+        r#"import { test } from "@playwright/test";
+
+test.describe("Login", () => {
+  // r[verify e2e.login]
+  test("signs in", async ({ page }) => {});
+
+  // r[verify e2e.bad]
+  test("rejects bad password", async ({ page }) => {});
+});
+"#,
+    );
+    project.write(
+        "bun-junit.xml",
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="bun test">
+  <testsuite name="tests/app.test.ts" file="tests/app.test.ts">
+    <testcase name="renders home" classname="" />
+    <testsuite name="auth" file="tests/app.test.ts">
+      <testsuite name="session" file="tests/app.test.ts">
+        <testcase name="refreshes token" classname="session &gt; auth" />
+      </testsuite>
+    </testsuite>
+  </testsuite>
+</testsuites>
+"#,
+    );
+    project.write(
+        "pw-junit.xml",
+        r#"<testsuites>
+  <testsuite name="login.spec.ts" hostname="chromium">
+    <testcase name="[chromium] › Login › signs in" classname="login.spec.ts" />
+    <testcase name="[chromium] › Login › rejects bad password" classname="login.spec.ts">
+      <failure message="expected 401" />
+    </testcase>
+  </testsuite>
+</testsuites>
+"#,
+    );
+
+    let check = project.anchr(&["check"]);
+    assert_eq!(check.code, 0, "{}{}", check.out, check.err);
+
+    let ev = project.anchr(&["evidence", "--junit", "bun-junit.xml", "pw-junit.xml"]);
+    assert_eq!(ev.code, 1, "{}{}", ev.out, ev.err);
+    assert!(
+        ev.out.contains(
+            "web.deleted: no-evidence: web/tests/app.test.ts auth › session › was removed"
+        ),
+        "{}",
+        ev.out
+    );
+    assert!(
+        ev.out
+            .contains("e2e.bad: failed: e2e/login.spec.ts Login › rejects bad password"),
+        "{}",
+        ev.out
+    );
+    assert!(
+        ev.out.contains(
+            "satisfied 3, failed 1, no-evidence 1, not-evaluated 0, recorded 0, unlinked 0"
+        ),
+        "{}",
+        ev.out
+    );
+}
+
+#[test]
+fn typescript_marker_above_nothing_fails_check() {
+    let dir = TempDir::new().unwrap();
+    let project = Project { dir };
+    project.write(
+        "anchr.toml",
+        r#"pages = ["docs/*.md"]
+baseline = "baseline.txt"
+
+[[source]]
+adapter = "typescript"
+globs = ["tests/*.test.ts"]
+"#,
+    );
+    project.write("docs/req.md", "r[ts.one]\nOne.\n");
+    project.write("baseline.txt", "ts.one\n");
+    project.write(
+        "tests/a.test.ts",
+        "// r[verify ts.one]\n\ntest(\"x\", () => {});\n",
+    );
+    let check = project.anchr(&["check"]);
+    assert_eq!(check.code, 1, "{}{}", check.out, check.err);
+    assert!(
+        check.out.contains("a blank line, not a test"),
+        "{}",
+        check.out
+    );
+}
+
+#[test]
+fn recorded_state_and_proof_adapters_work_end_to_end() {
+    let dir = TempDir::new().unwrap();
+    let project = Project { dir };
+    project.write(
+        "anchr.toml",
+        r#"pages = ["docs/*.md"]
+baseline = "baseline.txt"
+
+[[source]]
+adapter = "quint"
+globs = ["specs/*.qnt"]
+
+[[source]]
+adapter = "tla"
+globs = ["specs/*.tla", "specs/*.cfg"]
+
+[[source]]
+adapter = "typespec"
+globs = ["api/*.tsp"]
+
+[[source]]
+adapter = "mjs"
+globs = ["scripts/*.mjs"]
+
+[[source]]
+adapter = "shell"
+globs = ["scripts/*.sh"]
+case-words = ["check_case"]
+"#,
+    );
+    project.write(
+        "docs/req.md",
+        r#"r[proof.quint]
+Quint invariant.
+
+r[proof.tla.def]
+TLA+ definition.
+
+r[proof.tla.cfg]
+TLA+ cfg header.
+
+r[proof.tsp.op]
+TypeSpec op.
+
+r[proof.tsp.model]
+TypeSpec model.
+
+r[proof.mjs]
+MJS brace block.
+
+r[proof.shell]
+Shell case line.
+"#,
+    );
+    project.write(
+        "specs/bank.qnt",
+        "// r[verify proof.quint]\nval non_negative = true\n",
+    );
+    project.write(
+        "specs/Bank.tla",
+        "\\* r[verify proof.tla.def]\nTypeOK == TRUE\n",
+    );
+    project.write(
+        "specs/Bank.cfg",
+        "\\* r[verify proof.tla.cfg]\n\nSPECIFICATION Spec\n",
+    );
+    project.write(
+        "api/main.tsp",
+        "// r[verify proof.tsp.op]\n@post\nop create(): void;\n\n// r[verify proof.tsp.model]\nmodel Item {}\n",
+    );
+    project.write(
+        "scripts/verify.mjs",
+        "// r[verify proof.mjs]\n{\n  console.log('ok');\n}\n",
+    );
+    project.write(
+        "scripts/smoke.sh",
+        "# r[verify proof.shell]\ncheck_case \"works\"\n",
+    );
+    project.write("empty.xml", "<testsuites></testsuites>\n");
+
+    let check = project.anchr(&["check"]);
+    assert_eq!(check.code, 0, "{}{}", check.out, check.err);
+
+    let ev = project.anchr(&["evidence", "--junit", "empty.xml"]);
+    assert_eq!(ev.code, 0, "{}{}", ev.out, ev.err);
+    assert_eq!(
+        ev.out.trim(),
+        "satisfied 0, failed 0, no-evidence 0, not-evaluated 0, recorded 7, unlinked 0"
+    );
+
+    let rep = project.anchr(&["report", "--json"]);
+    assert_eq!(rep.code, 0, "{}{}", rep.out, rep.err);
+    let json: serde_json::Value = serde_json::from_str(&rep.out).unwrap();
+    assert_eq!(json["counts"]["recorded"], 7);
+
+    // Deleting a declaration under a marker fails `anchr check`.
+    project.write("specs/bank.qnt", "// r[verify proof.quint]\n");
+    let broken = project.anchr(&["check"]);
+    assert_eq!(broken.code, 1, "{}{}", broken.out, broken.err);
+    assert!(
+        broken
+            .out
+            .contains("specs/bank.qnt:1: `r[verify proof.quint]` is above the end of the file"),
+        "{}",
+        broken.out
+    );
+}
+
+#[test]
+fn shell_adapter_without_case_words_is_a_config_error() {
+    let dir = TempDir::new().unwrap();
+    let project = Project { dir };
+    project.write(
+        "anchr.toml",
+        "pages = [\"docs/*.md\"]\nbaseline = \"baseline.txt\"\n\n[[source]]\nadapter = \"shell\"\nglobs = [\"scripts/*.sh\"]\n",
+    );
+    let run = project.anchr(&["check"]);
+    assert_eq!(run.code, 2, "{}{}", run.out, run.err);
+    assert!(run.err.contains("case-words"), "{}", run.err);
 }

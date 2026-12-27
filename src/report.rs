@@ -17,6 +17,7 @@ pub fn text(entries: &[Entry]) -> String {
         (State::Failed, counts.failed),
         (State::NoEvidence, counts.no_evidence),
         (State::NotEvaluated, counts.not_evaluated),
+        (State::Recorded, counts.recorded),
         (State::Unlinked, counts.unlinked),
     ] {
         let _ = writeln!(out, "{state} {count}");
@@ -105,8 +106,8 @@ mod tests {
     use super::*;
     use crate::evaluate::evaluate;
     use crate::junit::Junit;
+    use crate::link::Link as Source;
     use crate::pages::Requirement as Page;
-    use crate::rust::links::Link as Source;
 
     fn entries() -> Vec<Entry> {
         let requirements: Vec<Page> = ["a", "a.x", "a.y", "b", "c"]
@@ -118,13 +119,7 @@ mod tests {
                 line: i + 1,
             })
             .collect();
-        let link = |id: &str, name: &str| Source {
-            id: id.into(),
-            file: "t.rs".into(),
-            line: 7,
-            binary: "bin".into(),
-            name: name.into(),
-        };
+        let link = |id: &str, name: &str| Source::test(id, "t.rs", 7, "bin", name);
         let links = [link("a.x", "ok"), link("a.y", "bad"), link("b", "gone")];
         let mut junit = Junit::default();
         junit.add(
@@ -136,7 +131,7 @@ mod tests {
 
     #[test]
     fn text_gives_the_counts_then_each_requirement_that_is_not_satisfied() {
-        let expected = "satisfied 1\nfailed 1\nno-evidence 1\nnot-evaluated 0\nunlinked 1\n\
+        let expected = "satisfied 1\nfailed 1\nno-evidence 1\nnot-evaluated 0\nrecorded 0\nunlinked 1\n\
             failed a (p.md:1)\n\
             failed a.y (p.md:3)\n  failed bin bad (t.rs:7)\n\
             no-evidence b (p.md:4)\n  no-evidence bin gone (t.rs:7)\n\

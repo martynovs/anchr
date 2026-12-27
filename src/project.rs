@@ -10,8 +10,11 @@ use crate::config::{Adapter, Config, expand};
 use crate::evaluate::{Entry, evaluate};
 use crate::finding::Finding;
 use crate::junit::Junit;
+use crate::link::Link;
 use crate::pages::Requirement;
-use crate::rust::links::{self, Link};
+use crate::recorded;
+use crate::rust::links as rust_links;
+use crate::typescript::links as ts_links;
 
 /// Everything `anchr` reads of a project before it looks at a JUnit.
 #[derive(Debug)]
@@ -46,7 +49,13 @@ impl Project {
                 }
                 let text = read(&root.join(&file))?;
                 let (found, problems) = match source.adapter {
-                    Adapter::Rust => links::scan(root, &file, &text, &source.test_attributes),
+                    Adapter::Rust => rust_links::scan(root, &file, &text, &source.test_attributes),
+                    Adapter::TypeScript => ts_links::scan(&file, &text),
+                    Adapter::Quint => recorded::scan_quint(&file, &text),
+                    Adapter::Tla => recorded::scan_tla(&file, &text),
+                    Adapter::TypeSpec => recorded::scan_typespec(&file, &text),
+                    Adapter::Mjs => recorded::scan_mjs(&file, &text),
+                    Adapter::Shell => recorded::scan_shell(&file, &text, &source.case_words),
                 };
                 links.extend(found);
                 findings.extend(problems);

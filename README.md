@@ -9,7 +9,7 @@ A requirement carries an id. A test names the ids it proves in a comment above i
 - `anchr report` counts the requirements by state, as text or JSON.
 - `anchr baseline` writes the baseline.
 
-Version 1 reads Rust tests, named as [cargo-nextest](https://nexte.st) names them.
+`anchr` reads Rust tests (as [cargo-nextest](https://nexte.st) names them), TypeScript tests (`bun test` and Playwright), and recorded proofs in Quint, TLA+, TypeSpec, `.mjs`, and shell scripts.
 
 ## Install
 
@@ -71,11 +71,36 @@ baseline = "just/anchr/baseline.txt"
 # JUnit files `anchr evidence` and `anchr report` read when no --junit is given. Optional.
 junit = ["target/nextest/default/junit.xml"]
 
-# Sources that carry links. One group per adapter and attribute set.
+# Sources that carry links. One group per adapter and attribute/word set.
 [[source]]
 adapter = "rust"
 globs = ["crates/*/src/**/*.rs", "crates/*/tests/**/*.rs"]
 # test-attributes = ["test", "tokio::test"]   # the default
+
+[[source]]
+adapter = "typescript"
+globs = ["web/**/*.test.ts", "e2e/**/*.spec.ts"]
+
+[[source]]
+adapter = "quint"
+globs = ["specs/**/*.qnt"]
+
+[[source]]
+adapter = "tla"
+globs = ["specs/**/*.tla", "specs/**/*.cfg"]
+
+[[source]]
+adapter = "typespec"
+globs = ["api/**/*.tsp"]
+
+[[source]]
+adapter = "mjs"
+globs = ["scripts/**/*.mjs"]
+
+[[source]]
+adapter = "shell"
+globs = ["scripts/**/*.sh"]
+case-words = ["check_case"]
 ```
 
 A glob that matches no file is an error (exit 2): a mistyped glob would otherwise pass everything. An unknown key is an error. A file matched by two source groups is read once, by the first.
@@ -105,11 +130,12 @@ A requirement has one state per run, from the closed set below. A requirement's 
 | `failed` | a linked test is in the JUnit and failed or errored |
 | `no-evidence` | the linked test's binary or suite is in the JUnit, but the test is not (a deleted or renamed test), or a JUnit file given is malformed |
 | `not-evaluated` | the linked test's binary is in no JUnit given to this run (another job's tests), or the test was skipped or ignored, or no JUnit was given |
+| `recorded` | linked to a proof no test runner reports (Quint, TLA+, TypeSpec, `.mjs`, shell); never run |
 | `unlinked` | no marker names the requirement |
 
-Worst first: `failed`, `no-evidence`, `unlinked`, `not-evaluated`, `satisfied`. Evidence from one id never satisfies another.
+Worst first: `failed`, `no-evidence`, `unlinked`, `not-evaluated`, `recorded`, `satisfied`. Evidence from one id never satisfies another.
 
-`evidence` fails on `failed` and `no-evidence` only. `not-evaluated` and `unlinked` are counted and never fail it; `unlinked` is the baseline's business, in `check`.
+`evidence` fails on `failed` and `no-evidence` only. `not-evaluated`, `recorded` and `unlinked` are counted and never fail it; `unlinked` is the baseline's business, in `check`.
 
 The counts (the text report, `evidence`'s last line, the JSON `counts`) cover requirements with no cases, so a requirement with two cases counts twice, not three times.
 
@@ -140,6 +166,28 @@ A test is named as nextest writes it in JUnit: a **binary id** and a **test name
 Not followed: `#[path = "..."]`, and `cfg` (a test behind a `cfg` is named as written).
 
 Unit tests in `src` are in the library or the binary; a `[lib]` or `[[bin]]` table's `path` is followed.
+
+## The TypeScript adapter
+
+`adapter = "typescript"` links `// r[verify <id>]` (or `/* r[verify <id>] */`) directly above a `bun test` (`test`, `it`) or Playwright (`test`) call, including cases inside nested `describe` and `test.describe` blocks, and modifiers such as `.skip`, `.only`, `.fixme`, `.if(...)`, and `.skipIf(...)`.
+
+- Each test is named by its file path (matched by longest `/` suffix against the JUnit `<testsuite name="...">` so `bun test` in a subdirectory or Playwright with `testDir` matches) and its `describe` hierarchy joined with ` › `.
+- Both `bun test`'s nested `<testsuite>` structure and Playwright's flattened `<testcase name="... › ...">` (with or without a `[project] › ` prefix) are read.
+- A linked case absent from its suite's JUnit is `no-evidence`; a marker above nothing, a blank line, a `describe` block, or a non-literal test name fails `anchr check`.
+
+## Recorded proof adapters
+
+Some proofs no test runner reports. Each adapter finds the declaration under a marker in its own comment form and reports the link as `recorded`:
+
+| Adapter | Comment | Declaration under marker |
+|---|---|---|
+| `quint` | `//` | Quint `val` (`val`, `pure val`, `temporal val`) |
+| `typespec` | `//` | TypeSpec `op` or `model` (`@decorator` lines allowed between) |
+| `mjs` | `//` | A brace block (`{` alone on its line) |
+| `tla` | `\*` | TLA+ definition (`Name ==` / `Name(...) ==`) in `.tla`, or header / TLC directive in `.cfg` |
+| `shell` | `#` | A case line opening with a word listed in `case-words` for that source group |
+
+A marker above nothing (a deleted declaration included) fails `anchr check`.
 
 ## A worked example
 
@@ -212,7 +260,7 @@ After `cargo nextest run` (with `[profile.default.junit] path = "junit.xml"`), `
 ```console
 $ anchr evidence --junit target/nextest/default/junit.xml
 tests/probe.rs:7: probe.failing: failed: ruex-a::integration probe::failing
-satisfied 3, failed 1, no-evidence 0, not-evaluated 0, unlinked 0
+satisfied 3, failed 1, no-evidence 0, not-evaluated 0, recorded 0, unlinked 0
 $ echo $?
 1
 ```
@@ -227,6 +275,7 @@ satisfied 3
 failed 1
 no-evidence 0
 not-evaluated 0
+recorded 0
 unlinked 0
 failed probe.failing (docs/probes.md:6)
   failed ruex-a::integration probe::failing (tests/probe.rs:7)
@@ -238,7 +287,7 @@ failed probe.failing (docs/probes.md:6)
 
 ```json
 {
-  "counts": { "satisfied": 3, "failed": 1, "no-evidence": 0, "not-evaluated": 0, "unlinked": 0 },
+  "counts": { "satisfied": 3, "failed": 1, "no-evidence": 0, "not-evaluated": 0, "recorded": 0, "unlinked": 0 },
   "requirements": [
     {
       "id": "probe.cases.deep",
@@ -280,7 +329,7 @@ These are choices, not requirements. Each is a line to change if a project needs
 3. A requirement marker is the whole trimmed line; the line after it must hold text that is not a heading or another marker; a marker in a fenced code block is ignored; `r[verify <id>]` on a page is a malformed id.
 4. A link is a comment whose whole text is `r[verify <id>]`; a trailing marker on a code line is a finding.
 5. A case is a requirement whose parent (its id without the last segment) is also defined; a link to a requirement with cases and a baseline line naming one are findings; a parent takes the worst state of its cases; the counts cover requirements with no cases, so a failing case is not counted twice.
-6. The order of "worst" is `failed`, `no-evidence`, `unlinked`, `not-evaluated`, `satisfied`.
+6. The order of "worst" is `failed`, `no-evidence`, `unlinked`, `not-evaluated`, `recorded`, `satisfied`.
 7. `anchr baseline` always writes the full set, so growing the baseline is a reviewed edit of a committed file, not something the command refuses; a missing baseline is empty.
 8. A JUnit that is malformed makes the links no other file settles `no-evidence`; a JUnit with no `testcase` is valid, so a caller that must refuse an empty run checks for it itself.
 9. A module file belongs to the first of the library, the binaries and the integration tests whose root declares it; `#[path]` and `cfg` are not followed.
@@ -288,6 +337,6 @@ These are choices, not requirements. Each is a line to change if a project needs
 11. The exit codes, the finding format and the JSON shape above.
 12. `NO_COLOR` is the only environment variable the config's contract allows, and `anchr` prints no colour, so none is read.
 
-## Not in version 1
+## Not yet in anchr
 
-Adapters for TypeScript, C#, Quint, TLA+ and TypeSpec; a `recorded` state for proofs no test runner reports; reading a LikeC4 export for requirements an architecture element carries; tree-sitter parsing, where a language's line scan fails a case.
+Adapters for C#; reading a LikeC4 export for requirements an architecture element carries; tree-sitter parsing, where a language's line scan fails a case.
