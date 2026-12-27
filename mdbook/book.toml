@@ -13,5 +13,8 @@ config = "../anchr.toml"
 command = "mdbook-pele"
 
 [output.html]
+default-theme = "coal"
+preferred-dark-theme = "coal"
+git-repository-url = "https://github.com/martynovs/anchr"
 additional-js = ["pele.global.js", "pele-init.js"]
-additional-css = ["pele.css"]
+additional-css = ["pele.css", "theme/custom.css"]

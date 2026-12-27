@@ -229,25 +229,25 @@ pub fn escape_html(s: &str) -> String {
 }
 
 /// Shared CSS for requirement cards (used by both `anchr preview` and `anchr mdbook`).
-pub const CARD_CSS: &str = r".anchr-req{border:1px solid #30363d;border-left:3px solid #8b949e;border-radius:8px;background:#161b22;padding:12px 16px;margin:12px 0;color:#e6edf3}
+pub const CARD_CSS: &str = r".anchr-req{border:1px solid var(--quote-border,#30363d);border-left:3px solid #8b949e;border-radius:10px;background:var(--quote-bg,#161b22);padding:14px 18px;margin:14px 0;color:var(--fg,#e6edf3)}
 .anchr-req[data-state='satisfied']{border-left-color:#3fb950}
 .anchr-req[data-state='recorded']{border-left-color:#58a6ff}
 .anchr-req[data-state='failed']{border-left-color:#f85149}
 .anchr-req[data-state='no-evidence']{border-left-color:#d29922}
-.anchr-req-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px}
+.anchr-req-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}
 .anchr-req-id{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;font-weight:600;color:inherit;text-decoration:none}
-.anchr-req-text p{margin:0 0 6px;font-size:14px;line-height:1.5}
+.anchr-req-text p{margin:0 0 6px;font-size:14px;line-height:1.6}
 .anchr-req-text p:last-child{margin-bottom:0}
-.anchr-badge{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;padding:2px 8px;border-radius:999px;font-weight:600}
-.anchr-badge.satisfied{color:#3fb950;background:rgba(46,160,67,.15)}
-.anchr-badge.recorded{color:#58a6ff;background:rgba(56,139,253,.15)}
-.anchr-badge.failed{color:#f85149;background:rgba(248,81,73,.15)}
-.anchr-badge.no-evidence{color:#d29922;background:rgba(210,153,34,.15)}
-.anchr-badge.not-evaluated,.anchr-badge.unlinked{color:#8b949e;background:rgba(139,148,158,.15)}
-.anchr-links{display:flex;flex-direction:column;gap:4px;padding-top:8px;margin-top:8px;border-top:1px solid rgba(48,54,61,.7);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:#8b949e}
+.anchr-badge{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;padding:2px 9px;border-radius:999px;font-weight:600;letter-spacing:.01em}
+.anchr-badge.satisfied{color:#3fb950;background:rgba(46,160,67,.16)}
+.anchr-badge.recorded{color:#58a6ff;background:rgba(56,139,253,.16)}
+.anchr-badge.failed{color:#f85149;background:rgba(248,81,73,.16)}
+.anchr-badge.no-evidence{color:#d29922;background:rgba(210,153,34,.16)}
+.anchr-badge.not-evaluated,.anchr-badge.unlinked{color:#8b949e;background:rgba(139,148,158,.16)}
+.anchr-links{display:flex;flex-direction:column;gap:5px;padding-top:9px;margin-top:9px;border-top:1px solid var(--quote-border,rgba(48,54,61,.7));font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:var(--fg,#8b949e);opacity:.9}
 .anchr-link{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.anchr-carried{margin-top:6px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:#8b949e}
-.anchr-file{color:#58a6ff;text-decoration:none}
+.anchr-carried{margin-top:6px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;opacity:.75}
+.anchr-file{color:var(--links,#58a6ff);text-decoration:none}
 .anchr-file:hover{text-decoration:underline}";
 
 const HTML_HEAD: &str = r#"<!doctype html>
