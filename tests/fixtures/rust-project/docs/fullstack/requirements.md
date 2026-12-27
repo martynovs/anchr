@@ -1,38 +1,79 @@
+# Ledger Service Requirements
+
+This document specifies the verifiable requirements for the Ledger service across its Rust backend, TypeScript frontend, HTTP API contract, formal models, and operational smoke scripts.
+
+> Markers inside fenced code blocks or inline code spans such as `` `r[doc.example]` `` are illustrative only and are ignored by `anchr`.
+
+```markdown
+r[doc.fenced-example]
+This marker is inside a fenced code block and must not be treated as a requirement.
+```
+
+## Architecture
+
+| Layer | Location | Proof mechanism |
+|---|---|---|
+| Backend | `src/`, `tests/` | Rust unit & integration tests (`cargo-nextest`) |
+| Frontend | `ui/tests/`, `ui/e2e/` | `bun test` and Playwright |
+| API Contract | `contracts/api.tsp` | TypeSpec `op` and `model` declarations |
+| Formal Models | `models/` | Quint invariants and TLA+ / TLC specs |
+| Smoke Scripts | `scripts/` | `.mjs` brace blocks and shell case lines |
+
+## Backend
+
 r[backend.kept]
-The Rust backend integration test passes.
+The Rust integration test suite executes cleanly and reports passing cases to nextest JUnit.
 
 r[backend.unit]
-The Rust backend library unit test passes.
+Core ledger domain logic in the Rust library crate is covered by unit tests compiled into the library target.
+
+## Frontend
+
+### Status View
 
 r[ui.render]
-The frontend renders the status summary.
+The web frontend renders the service status summary without runtime errors.
+
+### Authentication
 
 r[ui.auth]
-Frontend authentication flows.
+The frontend maintains authenticated sessions across token expiry.
 
 r[ui.auth.refresh]
-The frontend refreshes an expired session token.
+When an active session token expires, the client refreshes the token transparently before retrying the request.
+
+### End-to-End Flows
 
 r[ui.e2e.login]
-Playwright verifies signing in from the login form.
+A user can sign in through the browser login form and reach the authenticated view.
+
+## API Contract
 
 r[api.health]
-The HTTP API exposes a health endpoint.
+The HTTP API exposes a `GET` health operation returning a liveness status string.
 
 r[api.account]
-The HTTP API defines the Account model.
+The HTTP API defines the `Account` model carrying an identifier and a 64-bit integer balance.
+
+## Formal Models
+
+### Quint
 
 r[model.quint.non-negative]
-The Quint model proves balances never go negative.
+The Quint ledger model enforces the invariant that no account balance ever becomes negative.
+
+### TLA+
 
 r[model.tla.type-ok]
-The TLA+ model defines the TypeOK invariant.
+The TLA+ ledger specification defines the `TypeOK` state invariant constraining `balance` to natural numbers.
 
 r[model.tla.cfg]
-The TLC configuration checks the specification.
+The TLC model-checking configuration binds `SPECIFICATION Spec` and verifies `INVARIANT TypeOK`.
+
+## Operational Scripts
 
 r[script.mjs.smoke]
-The `.mjs` proof block verifies CLI output shape.
+The `.mjs` verification script validates expected status output in an isolated proof block.
 
 r[script.shell.smoke]
-The shell smoke script verifies the binary case.
+The shell smoke script verifies that the compiled binary responds cleanly via a configured case word.
