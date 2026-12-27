@@ -15,10 +15,11 @@ Or from source: `cargo build --release`.
 
 ## Markers
 
-**Requirement** — `r[<id>]` on its own line directly before a Markdown paragraph (dotted lowercase `[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*`, unique across pages, ignored inside fenced code blocks):
+**Requirement** — either a level 4–6 heading `` #### `<id>` `` (renders cleanly with `#anchor` links in GitHub, GitLab, and VS Code) or `r[<id>]` directly before a Markdown paragraph (dotted lowercase `[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*`, unique across pages, ignored inside fenced code blocks):
 
 ```markdown
-r[gate.junit]
+#### `gate.junit`
+
 The default nextest profile writes `junit.xml`.
 ```
 
@@ -80,6 +81,8 @@ case-words = ["check_case"]
 | `anchr evidence [--junit <file>...]` | evaluates links against JUnit and prints counts | any `failed`/`no-evidence` link or malformed JUnit |
 | `anchr report [--json] [--junit <file>...]` | prints counts and non-satisfied requirements (or JSON) | never |
 | `anchr baseline` | writes sorted unlinked requirement ids to the baseline file | never |
+| `anchr preview [--out <file>] [--junit <file>...]` | renders a standalone HTML preview with status badges and test links | never |
+| `anchr mdbook` | mdBook preprocessor (`[preprocessor.anchr] command = "anchr mdbook"`) | never |
 
 Exit codes: `0` clean, `1` findings/failures, `2` usage/config/IO error (including `evidence` with no JUnit).
 

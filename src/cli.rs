@@ -5,7 +5,7 @@
 
 use std::ffi::OsString;
 use std::fs;
-use std::io::Write;
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 use clap::{Parser, Subcommand};
@@ -15,6 +15,8 @@ use crate::config::{Config, expand};
 use crate::evaluate::{Counts, State};
 use crate::finding::Finding;
 use crate::junit::Junit;
+use crate::mdbook;
+use crate::preview;
 use crate::project::Project;
 use crate::report;
 
@@ -54,6 +56,27 @@ enum Command {
     },
     /// Write the baseline: every requirement with no link yet.
     Baseline,
+    /// Render a standalone HTML preview with status badges and test links.
+    Preview {
+        /// Write the HTML to this file instead of stdout.
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// The JUnit files of the run, else the config's `junit` globs that match.
+        #[arg(long, num_args = 1.., action = clap::ArgAction::Append)]
+        junit: Vec<PathBuf>,
+    },
+    /// Run as an mdBook preprocessor (`[preprocessor.anchr] command = "anchr mdbook"`).
+    Mdbook {
+        /// Optional mdBook subcommand (`supports <renderer>`).
+        #[command(subcommand)]
+        action: Option<MdbookAction>,
+    },
+}
+
+#[derive(Subcommand)]
+enum MdbookAction {
+    /// Report whether the given mdBook renderer is supported (`html`).
+    Supports { renderer: String },
 }
 
 /// Runs `anchr` with `args` (the program name first) and returns its exit code.
@@ -84,24 +107,74 @@ where
 }
 
 fn execute(cli: &Cli, out: &mut dyn Write) -> Result<u8, String> {
-    let (config, root) = Config::load(&cli.config)?;
-    let project = Project::load(&config, &root)?;
     match &cli.command {
-        Command::Check => Ok(print_findings(out, &project.check())),
-        Command::Evidence { junit } => evidence(out, &project, &config, &root, junit),
-        Command::Report { json, junit } => {
-            let junit = read_junit(&root, &config, junit, false)?;
-            let entries = project.evaluate(junit.as_ref());
-            let text = if *json {
-                report::json(&entries) + "\n"
-            } else {
-                report::text(&entries)
-            };
-            drop(write!(out, "{text}"));
-            Ok(0)
+        Command::Mdbook { action } => run_mdbook(action.as_ref(), &cli.config, out),
+        command => {
+            let (config, root) = Config::load(&cli.config)?;
+            let project = Project::load(&config, &root)?;
+            match command {
+                Command::Check => Ok(print_findings(out, &project.check())),
+                Command::Evidence { junit } => evidence(out, &project, &config, &root, junit),
+                Command::Report { json, junit } => {
+                    let junit = read_junit(&root, &config, junit, false)?;
+                    let entries = project.evaluate(junit.as_ref());
+                    let text = if *json {
+                        report::json(&entries) + "\n"
+                    } else {
+                        report::text(&entries)
+                    };
+                    drop(write!(out, "{text}"));
+                    Ok(0)
+                }
+                Command::Baseline => write_baseline(out, &project),
+                Command::Preview { out: path, junit } => {
+                    write_preview(out, &project, &config, &root, junit, path.as_deref())
+                }
+                Command::Mdbook { .. } => Ok(0),
+            }
         }
-        Command::Baseline => write_baseline(out, &project),
     }
+}
+
+fn write_preview(
+    out: &mut dyn Write,
+    project: &Project,
+    config: &Config,
+    root: &Path,
+    junit: &[PathBuf],
+    path: Option<&Path>,
+) -> Result<u8, String> {
+    let junit = read_junit(root, config, junit, false)?;
+    let entries = project.evaluate(junit.as_ref());
+    let rendered = preview::html(&entries, &project.pages);
+    if let Some(target) = path {
+        if let Some(dir) = target.parent().filter(|p| !p.as_os_str().is_empty()) {
+            fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+        }
+        fs::write(target, &rendered)
+            .map_err(|e| format!("cannot write {}: {e}", target.display()))?;
+        drop(writeln!(out, "preview: wrote {}", target.display()));
+    } else {
+        drop(write!(out, "{rendered}"));
+    }
+    Ok(0)
+}
+
+fn run_mdbook(
+    action: Option<&MdbookAction>,
+    default_config: &Path,
+    out: &mut dyn Write,
+) -> Result<u8, String> {
+    if let Some(MdbookAction::Supports { renderer }) = action {
+        return Ok(u8::from(renderer != "html"));
+    }
+    let mut input = String::new();
+    io::stdin()
+        .read_to_string(&mut input)
+        .map_err(|e| format!("cannot read stdin: {e}"))?;
+    let output = mdbook::process(&input, default_config)?;
+    drop(write!(out, "{output}"));
+    Ok(0)
 }
 
 fn print_findings(out: &mut dyn Write, findings: &[Finding]) -> u8 {
@@ -143,7 +216,7 @@ fn evidence(
 /// The JUnit of the run: the files given (a path as the shell resolves it), else the config's
 /// `junit` globs. `None` when there is no file; with `required`, a glob that matches nothing is an
 /// error.
-fn read_junit(
+pub(crate) fn read_junit(
     root: &Path,
     config: &Config,
     files: &[PathBuf],

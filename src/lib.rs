@@ -8,6 +8,8 @@ pub mod finding;
 pub mod id;
 pub mod junit;
 pub mod link;
+pub mod mdbook;
 pub mod pages;
+pub mod preview;
 pub mod project;
 pub mod report;

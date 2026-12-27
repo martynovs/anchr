@@ -823,4 +823,118 @@ fn fullstack_fixture_links_backend_frontend_specs_models_and_scripts() {
     assert_eq!(json["counts"]["satisfied"], 5);
     assert_eq!(json["counts"]["recorded"], 7);
     assert_eq!(json["counts"]["unlinked"], 0);
+
+    // `anchr preview` writes standalone HTML with status badges and test links.
+    let prev = project.anchr(&[
+        "preview",
+        "--config",
+        "anchr-fullstack.toml",
+        "--out",
+        "out/preview.html",
+    ]);
+    assert_eq!(prev.code, 0, "{}{}", prev.out, prev.err);
+    assert!(prev.out.contains("preview: wrote out/preview.html"));
+    let html = project.read("out/preview.html");
+    assert!(html.contains("data-state=\"satisfied\""), "{html}");
+    assert!(html.contains("data-state=\"recorded\""), "{html}");
+    assert!(html.contains("backend.kept"), "{html}");
+    assert!(html.contains("tests/probe.rs"), "{html}");
+
+    let stdout_prev = project.anchr(&["preview", "--config", "anchr-fullstack.toml"]);
+    assert_eq!(
+        stdout_prev.code, 0,
+        "{}{}",
+        stdout_prev.out, stdout_prev.err
+    );
+    assert!(stdout_prev.out.contains("<!doctype html>"));
+}
+
+#[test]
+fn mdbook_preprocessor_supports_html_and_transforms_chapters() {
+    let project = Project::new();
+    project.link("tests/probe.rs", "kept", "backend.kept");
+    project.link("src/lib.rs", "unit_in_lib", "backend.unit");
+
+    assert_eq!(project.anchr(&["mdbook", "supports", "html"]).code, 0);
+    assert_eq!(project.anchr(&["mdbook", "supports", "pdf"]).code, 1);
+
+    let root = project.dir.path().to_str().unwrap();
+    let content = project.read("docs/fullstack/requirements.md");
+    let payload = serde_json::json!([
+        {
+            "root": root,
+            "renderer": "html",
+            "config": {
+                "preprocessor": {
+                    "anchr": {
+                        "config": "anchr-fullstack.toml",
+                        "junit": ["junit.xml", "ui/junit-bun.xml", "ui/junit-playwright.xml"]
+                    }
+                }
+            }
+        },
+        {
+            "sections": [
+                {
+                    "Chapter": {
+                        "name": "Requirements",
+                        "content": content,
+                        "sub_items": [
+                            {
+                                "Chapter": {
+                                    "name": "Sub",
+                                    "content": "r[backend.unit]\nUnit prose.\n",
+                                    "sub_items": []
+                                }
+                            }
+                        ]
+                    }
+                }
+            ]
+        }
+    ]);
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_anchr"))
+        .args(["mdbook"])
+        .current_dir(project.dir.path())
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        use std::io::Write;
+        child
+            .stdin
+            .as_mut()
+            .unwrap()
+            .write_all(payload.to_string().as_bytes())
+            .unwrap();
+    }
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let book: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let rendered = book["sections"][0]["Chapter"]["content"].as_str().unwrap();
+    assert!(rendered.contains("<style>"), "{rendered}");
+    assert!(
+        rendered.contains("id=\"backend.kept\" data-state=\"satisfied\""),
+        "{rendered}"
+    );
+    assert!(
+        rendered.contains("id=\"model.quint.non-negative\" data-state=\"recorded\""),
+        "{rendered}"
+    );
+    assert!(rendered.contains("doc.fenced-example"), "{rendered}");
+    let sub = book["sections"][0]["Chapter"]["sub_items"][0]["Chapter"]["content"]
+        .as_str()
+        .unwrap();
+    assert!(
+        sub.contains("id=\"backend.unit\" data-state=\"satisfied\""),
+        "{sub}"
+    );
 }

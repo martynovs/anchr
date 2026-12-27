@@ -145,6 +145,21 @@ fn pages_scan_markers_fences_and_findings() {
         page_ids("````\n```\nr[a.b]\nText.\n````\nr[a.c]\nText.\n"),
         ["a.c"]
     );
+
+    // Heading markers (Option C): levels 4-6 with valid dotted lowercase id.
+    let heading_doc = "## `not.a.marker`\n\n#### `gate.junit`\n\nWrites JUnit.\n\n##### `gate.other`\nDirect line.\n\n#### Normal Heading\nText.\n\n#### `gate.empty`\n\n#### `gate.next`\nNext.\n";
+    let (hreqs, hfindings) = pages::scan("h.md", heading_doc);
+    assert_eq!(
+        hreqs.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
+        ["gate.junit", "gate.other", "gate.next"]
+    );
+    assert_eq!(
+        hfindings
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>(),
+        ["h.md:13: requirement `gate.empty` is above no paragraph"]
+    );
 }
 
 // --- config ---
@@ -810,4 +825,38 @@ fn report_text_and_json() {
     assert_eq!(requirements[3]["links"][0]["state"], "no-evidence");
     assert_eq!(requirements[4]["state"], "unlinked");
     assert_eq!(requirements[4]["file"], "p.md");
+}
+
+#[test]
+fn mdbook_process_handles_items_and_errors() {
+    use anchr::mdbook;
+    use std::path::Path;
+
+    let _ = mdbook::process("not json", Path::new("anchr.toml")).unwrap_err();
+    let _ = mdbook::process("{}", Path::new("anchr.toml")).unwrap_err();
+
+    let dir = TempDir::new().unwrap();
+    fs::write(
+        dir.path().join("anchr.toml"),
+        "pages = [\"p.md\"]\nbaseline = \"b.txt\"\n",
+    )
+    .unwrap();
+    fs::write(dir.path().join("p.md"), "#### `req.one`\n\nProse.\n").unwrap();
+    let payload = serde_json::json!([
+        { "root": dir.path().to_str().unwrap() },
+        {
+            "items": [
+                "Separator",
+                { "Chapter": {} },
+                { "Chapter": { "content": "#### `req.one`\n\nProse.\n", "sub_items": [] } }
+            ]
+        }
+    ]);
+    let out = mdbook::process(&payload.to_string(), Path::new("anchr.toml")).unwrap();
+    assert!(out.contains("req.one") && out.contains("unlinked"), "{out}");
+
+    let abs_payload = serde_json::json!([{}, { "items": [] }]);
+    let abs_out =
+        mdbook::process(&abs_payload.to_string(), &dir.path().join("anchr.toml")).unwrap();
+    assert_eq!(abs_out, "{\"items\":[]}");
 }

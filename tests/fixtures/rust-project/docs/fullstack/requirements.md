@@ -5,7 +5,8 @@ This document specifies the verifiable requirements for the Ledger service acros
 > Markers inside fenced code blocks or inline code spans such as `` `r[doc.example]` `` are illustrative only and are ignored by `anchr`.
 
 ```markdown
-r[doc.fenced-example]
+#### `doc.fenced-example`
+
 This marker is inside a fenced code block and must not be treated as a requirement.
 ```
 
@@ -21,59 +22,72 @@ This marker is inside a fenced code block and must not be treated as a requireme
 
 ## Backend
 
-r[backend.kept]
+#### `backend.kept`
+
 The Rust integration test suite executes cleanly and reports passing cases to nextest JUnit.
 
-r[backend.unit]
+#### `backend.unit`
+
 Core ledger domain logic in the Rust library crate is covered by unit tests compiled into the library target.
 
 ## Frontend
 
 ### Status View
 
-r[ui.render]
+#### `ui.render`
+
 The web frontend renders the service status summary without runtime errors.
 
 ### Authentication
 
-r[ui.auth]
+#### `ui.auth`
+
 The frontend maintains authenticated sessions across token expiry.
 
-r[ui.auth.refresh]
+#### `ui.auth.refresh`
+
 When an active session token expires, the client refreshes the token transparently before retrying the request.
 
 ### End-to-End Flows
 
-r[ui.e2e.login]
+#### `ui.e2e.login`
+
 A user can sign in through the browser login form and reach the authenticated view.
 
 ## API Contract
 
-r[api.health]
+#### `api.health`
+
 The HTTP API exposes a `GET` health operation returning a liveness status string.
 
-r[api.account]
+#### `api.account`
+
 The HTTP API defines the `Account` model carrying an identifier and a 64-bit integer balance.
 
 ## Formal Models
 
 ### Quint
 
-r[model.quint.non-negative]
+#### `model.quint.non-negative`
+
 The Quint ledger model enforces the invariant that no account balance ever becomes negative.
 
 ### TLA+
 
-r[model.tla.type-ok]
+#### `model.tla.type-ok`
+
 The TLA+ ledger specification defines the `TypeOK` state invariant constraining `balance` to natural numbers.
 
-r[model.tla.cfg]
+#### `model.tla.cfg`
+
 The TLC model-checking configuration binds `SPECIFICATION Spec` and verifies `INVARIANT TypeOK`.
 
 ## Operational Scripts
 
-r[script.mjs.smoke]
+#### `script.mjs.smoke`
+
 The `.mjs` verification script validates expected status output in an isolated proof block.
 
-r[script.shell.smoke]
+#### `script.shell.smoke`
+
 The shell smoke script verifies that the compiled binary responds cleanly via a configured case word.

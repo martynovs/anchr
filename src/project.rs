@@ -17,6 +17,7 @@ use crate::pages::Requirement;
 /// Everything `anchr` reads of a project before it looks at a JUnit.
 #[derive(Debug)]
 pub struct Project {
+    pub pages: Vec<(String, String)>,
     pub requirements: Vec<Requirement>,
     pub links: Vec<Link>,
     pub baseline: Baseline,
@@ -75,6 +76,7 @@ impl Project {
         };
         findings.extend(problems);
         Ok(Self {
+            pages,
             requirements,
             links,
             baseline,
