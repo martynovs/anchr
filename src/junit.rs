@@ -1,0 +1,291 @@
+//! Reading a runner's JUnit XML: which tests ran, and how each ended.
+
+use std::collections::{HashMap, HashSet};
+
+use quick_xml::Reader;
+use quick_xml::events::{BytesStart, Event};
+
+/// How a test ended in one JUnit file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    Passed,
+    Failed,
+    Skipped,
+}
+
+/// What the JUnit files given to a run say about one test.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lookup {
+    /// A file ran it: it passed, or it failed in some file.
+    Ran(Outcome),
+    /// Every file that holds it holds it skipped.
+    Skipped,
+    /// No file holds the test, but a file holds its suite, or a file is malformed.
+    SuiteOnly,
+    /// No file holds the test or its suite.
+    Absent,
+}
+
+/// The tests of every JUnit file given to a run, merged: a test is judged by the files that ran it.
+#[derive(Debug, Default)]
+pub struct Junit {
+    suites: HashSet<String>,
+    cases: HashMap<(String, String), Vec<Outcome>>,
+    /// The files that could not be read as JUnit.
+    pub malformed: Vec<String>,
+}
+
+impl Junit {
+    /// Adds the file `name` with the text `xml`. A file that is not JUnit adds nothing and is
+    /// listed in `malformed`.
+    pub fn add(&mut self, name: &str, xml: &str) {
+        match parse(xml) {
+            Ok(file) => {
+                self.suites.extend(file.suites);
+                for (key, outcome) in file.cases {
+                    self.cases.entry(key).or_default().push(outcome);
+                }
+            }
+            Err(_) => self.malformed.push(name.to_string()),
+        }
+    }
+
+    pub fn lookup(&self, suite: &str, test: &str) -> Lookup {
+        let outcomes = self.cases.get(&(suite.to_string(), test.to_string()));
+        if let Some(outcomes) = outcomes {
+            if outcomes.contains(&Outcome::Failed) {
+                return Lookup::Ran(Outcome::Failed);
+            }
+            if outcomes.contains(&Outcome::Passed) {
+                return Lookup::Ran(Outcome::Passed);
+            }
+            return Lookup::Skipped;
+        }
+        if self.suites.contains(suite) || !self.malformed.is_empty() {
+            Lookup::SuiteOnly
+        } else {
+            Lookup::Absent
+        }
+    }
+}
+
+#[derive(Default)]
+struct File {
+    suites: HashSet<String>,
+    cases: Vec<((String, String), Outcome)>,
+}
+
+fn attribute(element: &BytesStart<'_>, name: &str) -> Option<String> {
+    element
+        .attributes()
+        .flatten()
+        .find(|a| a.key.as_ref() == name)
+        .and_then(|a| {
+            a.normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                .ok()
+                .map(|v| v.into_owned())
+        })
+}
+
+#[derive(Default)]
+struct Parser {
+    file: File,
+    /// The names of the `testsuite` elements around the reader.
+    suites: Vec<String>,
+    case: Option<((String, String), Outcome)>,
+    root_seen: bool,
+}
+
+impl Parser {
+    fn open(&mut self, element: &BytesStart<'_>) {
+        match element.local_name().as_ref() {
+            "testsuites" => self.root_seen = true,
+            "testsuite" => {
+                self.root_seen = true;
+                let name = attribute(element, "name").unwrap_or_default();
+                self.file.suites.insert(name.clone());
+                self.suites.push(name);
+            }
+            "testcase" => {
+                let suite = self
+                    .suites
+                    .last()
+                    .cloned()
+                    .or_else(|| attribute(element, "classname"));
+                let name = attribute(element, "name").unwrap_or_default();
+                self.case = Some(((suite.unwrap_or_default(), name), Outcome::Passed));
+            }
+            "failure" | "error" => {
+                if let Some((_, outcome)) = &mut self.case {
+                    *outcome = Outcome::Failed;
+                }
+            }
+            "skipped" => {
+                if let Some((_, outcome @ Outcome::Passed)) = &mut self.case {
+                    *outcome = Outcome::Skipped;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn close(&mut self, name: &str) {
+        match name {
+            "testsuite" => {
+                self.suites.pop();
+            }
+            "testcase" => self.file.cases.extend(self.case.take()),
+            _ => {}
+        }
+    }
+}
+
+fn parse(xml: &str) -> Result<File, String> {
+    let mut reader = Reader::from_str(xml);
+    let mut parser = Parser::default();
+    let mut depth = 0_usize;
+    loop {
+        match reader.read_event().map_err(|e| e.to_string())? {
+            Event::Eof => break,
+            Event::Start(e) => {
+                depth += 1;
+                parser.open(&e);
+            }
+            Event::Empty(e) => {
+                parser.open(&e);
+                parser.close(e.local_name().as_ref());
+            }
+            Event::End(e) => {
+                depth = depth.saturating_sub(1);
+                parser.close(e.local_name().as_ref());
+            }
+            _ => {}
+        }
+    }
+    if depth != 0 {
+        return Err("an element is not closed".to_string());
+    }
+    if !parser.root_seen {
+        return Err("no testsuite element".to_string());
+    }
+    Ok(parser.file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NEXTEST: &str = include_str!("../tests/fixtures/rust-project/junit.xml");
+
+    fn junit(xml: &str) -> Junit {
+        let mut junit = Junit::default();
+        junit.add("a.xml", xml);
+        junit
+    }
+
+    const INT: &str = "ruex-a::integration";
+
+    #[test]
+    fn nextest_junit_gives_each_test_its_outcome() {
+        let junit = junit(NEXTEST);
+        assert!(junit.malformed.is_empty());
+        assert_eq!(
+            junit.lookup(INT, "probe::kept"),
+            Lookup::Ran(Outcome::Passed)
+        );
+        assert_eq!(
+            junit.lookup(INT, "probe::failing"),
+            Lookup::Ran(Outcome::Failed)
+        );
+        assert_eq!(junit.lookup(INT, "probe::ignored"), Lookup::Skipped);
+        assert_eq!(junit.lookup(INT, "root_case"), Lookup::Ran(Outcome::Passed));
+        assert_eq!(
+            junit.lookup("ruex-a", "inner::tests::unit_in_lib"),
+            Lookup::Ran(Outcome::Passed)
+        );
+        assert_eq!(
+            junit.lookup("ruex-a::bin/ruex-a", "tests::unit_in_bin"),
+            Lookup::Ran(Outcome::Passed)
+        );
+    }
+
+    #[test]
+    fn test_missing_from_a_suite_that_is_there_is_suite_only() {
+        assert_eq!(
+            junit(NEXTEST).lookup(INT, "probe::deleted"),
+            Lookup::SuiteOnly
+        );
+    }
+
+    #[test]
+    fn test_of_a_binary_no_file_holds_is_absent() {
+        assert_eq!(
+            junit(NEXTEST).lookup("other::binary", "probe::kept"),
+            Lookup::Absent
+        );
+    }
+
+    #[test]
+    fn error_element_is_a_failure_and_a_flaky_pass_is_a_pass() {
+        let xml = r#"<testsuites><testsuite name="s">
+            <testcase name="e" classname="s"><error message="boom"/></testcase>
+            <testcase name="f" classname="s"><flakyFailure message="once"/></testcase>
+        </testsuite></testsuites>"#;
+        let junit = junit(xml);
+        assert_eq!(junit.lookup("s", "e"), Lookup::Ran(Outcome::Failed));
+        assert_eq!(junit.lookup("s", "f"), Lookup::Ran(Outcome::Passed));
+    }
+
+    #[test]
+    fn nested_suites_name_the_nearest_one() {
+        let xml = r#"<testsuites><testsuite name="file"><testsuite name="outer">
+            <testcase name="t"/></testsuite></testsuite></testsuites>"#;
+        assert_eq!(
+            junit(xml).lookup("outer", "t"),
+            Lookup::Ran(Outcome::Passed)
+        );
+    }
+
+    #[test]
+    fn test_skipped_in_one_file_and_run_in_another_is_judged_by_the_run() {
+        let skipped = r#"<testsuites><testsuite name="s"><testcase name="t"><skipped/></testcase></testsuite></testsuites>"#;
+        let passed =
+            r#"<testsuites><testsuite name="s"><testcase name="t"/></testsuite></testsuites>"#;
+        let mut junit = Junit::default();
+        junit.add("one.xml", skipped);
+        assert_eq!(junit.lookup("s", "t"), Lookup::Skipped);
+        junit.add("two.xml", passed);
+        assert_eq!(junit.lookup("s", "t"), Lookup::Ran(Outcome::Passed));
+    }
+
+    #[test]
+    fn malformed_file_is_listed_and_makes_every_missing_test_suite_only() {
+        for xml in [
+            "",
+            "not xml at all",
+            "<testsuites><testsuite name=\"s\"></testsuites>",
+            "<html/>",
+        ] {
+            let junit = junit(xml);
+            assert_eq!(junit.malformed, ["a.xml"], "{xml:?}");
+            assert_eq!(junit.lookup("s", "t"), Lookup::SuiteOnly, "{xml:?}");
+        }
+    }
+
+    #[test]
+    fn malformed_file_adds_nothing_of_its_own() {
+        let mut junit = Junit::default();
+        junit.add(
+            "bad.xml",
+            r#"<testsuites><testsuite name="s"><testcase name="t"/></testsuite>"#,
+        );
+        assert_eq!(junit.lookup("s", "t"), Lookup::SuiteOnly);
+    }
+
+    #[test]
+    fn empty_run_is_valid_junit() {
+        let junit = junit(r#"<testsuites name="nextest-run" tests="0"></testsuites>"#);
+        assert!(junit.malformed.is_empty());
+        assert_eq!(junit.lookup("s", "t"), Lookup::Absent);
+    }
+}
