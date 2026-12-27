@@ -1,7 +1,6 @@
 # Summary
 
 [Introduction](introduction.md)
-[Architecture](architecture.md)
 
 # Using anchr
 
@@ -21,4 +20,5 @@
 
 # Reference
 
+- [Architecture](reference/architecture.md)
 - [JUnit](reference/junit.md)

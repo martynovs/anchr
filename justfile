@@ -122,7 +122,7 @@ architecture mode="":
     "${likec4_cmd[@]}" validate architecture
     rm -rf tmp/architecture && mkdir -p tmp/architecture
     "${likec4_cmd[@]}" gen mermaid --no-use-dot architecture -o tmp/architecture
-    page="mdbook/architecture.md"
+    page="mdbook/reference/architecture.md"
     for view in index components; do
         mmd="tmp/architecture/${view}.mmd"
         if [ ! -f "$mmd" ]; then

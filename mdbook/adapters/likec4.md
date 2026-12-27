@@ -69,6 +69,6 @@ model {
 
 To keep architecture diagrams in sync with the `.c4` model:
 
-1. Add `<!-- generated:begin architecture-<view> -->` and `<!-- generated:end architecture-<view> -->` placeholders to a book page (see [Architecture](../architecture.md)).
+1. Add `<!-- generated:begin architecture-<view> -->` and `<!-- generated:end architecture-<view> -->` placeholders to a book page (see [Architecture](../reference/architecture.md)).
 2. Run `just architecture` (`likec4 validate` + `likec4 gen mermaid`) to regenerate the fenced `mermaid` blocks, and `just architecture check` in CI to catch stale diagrams.
 3. Enable `[preprocessor.pele]` (`mdbook-pele`) in `book.toml` to render the Mermaid views offline in mdBook, or run `just architecture ui` for the interactive LikeC4 viewer.

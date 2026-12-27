@@ -2,8 +2,6 @@
 
 `anchr`'s architecture is modeled in [architecture/anchr.c4](https://github.com/martynovs/anchr/blob/main/architecture/anchr.c4) using LikeC4. Every diagram below is generated from that model via `just architecture` (`likec4 validate` + `likec4 gen mermaid`), and `anchr` parses the same `.c4` file directly with `tree-sitter-likec4` to attach `owner:` tags to each requirement in this book.
 
-## System Context
-
 <!-- generated:begin architecture-index -->
 ```mermaid
 ---
@@ -32,8 +30,6 @@ graph LR
   linkStyle 2,4,6 stroke:#8D8D8D,stroke-dasharray:8 4
 ```
 <!-- generated:end architecture-index -->
-
-## Components
 
 <!-- generated:begin architecture-components -->
 ```mermaid
