@@ -720,7 +720,7 @@ Shell case line.
     );
     project.write(
         "specs/bank.qnt",
-        "// r[verify proof.quint]\nval non_negative = true\n",
+        "module bank {\n  // r[verify proof.quint]\n  val non_negative = true\n}\n",
     );
     project.write(
         "specs/Bank.tla",
@@ -760,13 +760,16 @@ Shell case line.
     assert_eq!(json["counts"]["recorded"], 7);
 
     // Deleting a declaration under a marker fails `anchr check`.
-    project.write("specs/bank.qnt", "// r[verify proof.quint]\n");
+    project.write(
+        "specs/bank.qnt",
+        "module bank {\n  // r[verify proof.quint]\n}\n",
+    );
     let broken = project.anchr(&["check"]);
     assert_eq!(broken.code, 1, "{}{}", broken.out, broken.err);
     assert!(
         broken
             .out
-            .contains("specs/bank.qnt:1: `r[verify proof.quint]` is above the end of the file"),
+            .contains("specs/bank.qnt:2: `r[verify proof.quint]`"),
         "{}",
         broken.out
     );

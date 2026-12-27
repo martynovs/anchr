@@ -104,7 +104,7 @@ Worst first: `failed` → `no-evidence` → `unlinked` → `not-evaluated` → `
 |---|---|---|---|
 | `rust` | `//`, `///`, `/* */` | `fn` with `test-attributes` (via Cargo targets & `mod` tree) | JUnit (`cargo-nextest`) |
 | `typescript` | `//`, `/* */` | `test`/`it` inside nested `describe`/`test.describe` | JUnit (`bun test`, Playwright) |
-| `quint` | `//`, `/* */` | `val` (`val`, `pure val`, `temporal val`) | `recorded` |
+| `quint` | `//`, `/* */` | `val` (`val`, `pure val`) | `recorded` |
 | `typespec` | `//`, `/* */` | `op` or `model` (`@decorator`s allowed between) | `recorded` |
 | `mjs` | `//`, `/* */` | `{` alone on its line | `recorded` |
 | `tla` | `\*`, `(* *)` | `Name ==` / `Name(...) ==` in `.tla`; header/directives in `.cfg` | `recorded` |

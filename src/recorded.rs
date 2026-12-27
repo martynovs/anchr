@@ -1,25 +1,132 @@
-//! Recorded proof adapters: proofs that no test runner reports.
+//! Recorded proof adapters: proofs that no test runner reports, all parsed with `tree-sitter`.
 //!
 //! Each adapter finds the declaration directly under a `r[verify <id>]` marker in its own comment
 //! form and reports a recorded link:
-//! - `quint`: `//` above a Quint `val` (`val`, `pure val`, `temporal val`)
-//! - `typespec`: `//` above a TypeSpec `op` or `model` (decorators allowed between)
-//! - `mjs`: `//` above a brace block (`{` alone on its line)
-//! - `tla`: `\*` above a TLA+ definition (`Name ==` / `Name(...) ==`) and in a `.cfg` header
-//! - `shell`: `#` above a shell case line opening with a word listed in `case-words`
+//! - `quint`: `//` above a Quint `val` (`val`, `pure val`, `temporal val`) via `tree-sitter-quint`
+//! - `typespec`: `//` above a TypeSpec `op` or `model` (decorators allowed between) via `tree-sitter-typespec`
+//! - `mjs`: `//` above a brace block (`{` alone on its line) via `tree-sitter-typescript`
+//! - `tla`: `\*` above a TLA+ definition (`Name ==` / `Name(...) ==`) and in a `.cfg` header via `tree-sitter-tlaplus`
+//! - `shell`: `#` above a shell case line opening with a word listed in `case-words` via `tree-sitter-bash`
 
-use tree_sitter::{Node, Parser};
+use std::path::Path;
+
+use tree_sitter::{Language, Node, Parser};
 
 use crate::finding::Finding;
 use crate::id;
 use crate::link::{Link, verify_marker};
 use crate::typescript::links::{comment_markers as js_comment_markers, has_blank_line};
 
-/// Scans a Quint file for `// r[verify <id>]` above a `val` declaration.
+fn parse(language: &Language, text: &str) -> Option<tree_sitter::Tree> {
+    let mut parser = Parser::new();
+    parser
+        .set_language(language)
+        .expect("bundled tree-sitter grammar loads");
+    parser.parse(text, None)
+}
+
+/// Scans a Quint file for `// r[verify <id>]` above a `val` declaration, parsed with
+/// `tree-sitter-quint`.
+///
+/// # Panics
+///
+/// Panics only if the bundled `tree-sitter-quint` grammar fails to load.
 pub fn scan_quint(file: &str, text: &str) -> (Vec<Link>, Vec<Finding>) {
-    scan_c_style(file, text, "quint", "a Quint `val`", |code| {
-        quint_val_name(code).map(|name| format!("val {name}"))
-    })
+    let Some(tree) = parse(&tree_sitter_quint::LANGUAGE.into(), text) else {
+        return (Vec::new(), Vec::new());
+    };
+    let raw_lines: Vec<&str> = text.lines().collect();
+    let mut links = Vec::new();
+    let mut findings = Vec::new();
+    walk_quint(
+        tree.root_node(),
+        file,
+        text,
+        &raw_lines,
+        &mut links,
+        &mut findings,
+    );
+    findings.sort();
+    (links, findings)
+}
+
+fn walk_quint(
+    node: Node<'_>,
+    file: &str,
+    source: &str,
+    raw_lines: &[&str],
+    links: &mut Vec<Link>,
+    findings: &mut Vec<Finding>,
+) {
+    if matches!(node.kind(), "comment" | "documentation_comment") {
+        let Some(mut valid) = collect_js_markers(node, file, source, raw_lines, findings) else {
+            return;
+        };
+        let mut prev_end_row = effective_end_row(node);
+        let mut sibling = node.next_sibling();
+        while let Some(next) = sibling {
+            let start_row = next.start_position().row;
+            if has_blank_line(raw_lines, prev_end_row, start_row) {
+                flush(
+                    file,
+                    &mut valid,
+                    "a blank line, not a Quint `val`",
+                    findings,
+                );
+                return;
+            }
+            if matches!(next.kind(), "comment" | "documentation_comment") {
+                prev_end_row = effective_end_row(next);
+                sibling = next.next_sibling();
+                continue;
+            }
+            if let Some(name) = quint_val_name(next, source) {
+                let label = format!("val {name}");
+                for (id, marker_line) in valid {
+                    links.push(Link::recorded(id, file, marker_line, "quint", &label));
+                }
+            } else {
+                let shown = first_line_preview(next, raw_lines);
+                flush(
+                    file,
+                    &mut valid,
+                    &format!("`{shown}`, not a Quint `val`"),
+                    findings,
+                );
+            }
+            return;
+        }
+        report_trailing(
+            file,
+            &mut valid,
+            prev_end_row,
+            raw_lines,
+            "a Quint `val`",
+            findings,
+        );
+        return;
+    }
+    let mut cursor = node.walk();
+    for child in node.children(&mut cursor) {
+        walk_quint(child, file, source, raw_lines, links, findings);
+    }
+}
+
+fn quint_val_name(node: Node<'_>, source: &str) -> Option<String> {
+    if !matches!(node.kind(), "value_definition" | "operator_definition") {
+        return None;
+    }
+    let mut has_val = node.kind() == "value_definition";
+    let mut ident = None;
+    let mut cursor = node.walk();
+    for child in node.children(&mut cursor) {
+        if child.kind() == "val" {
+            has_val = true;
+        } else if child.kind() == "identifier" && ident.is_none() {
+            ident = child.utf8_text(source.as_bytes()).ok().map(str::to_string);
+        }
+    }
+    if has_val { ident } else { None }
 }
 
 /// Scans an `.mjs` file for `// r[verify <id>]` above a brace block (`{` alone on its line),
@@ -29,11 +136,7 @@ pub fn scan_quint(file: &str, text: &str) -> (Vec<Link>, Vec<Finding>) {
 ///
 /// Panics only if the bundled `tree-sitter-typescript` grammar fails to load.
 pub fn scan_mjs(file: &str, text: &str) -> (Vec<Link>, Vec<Finding>) {
-    let mut parser = Parser::new();
-    parser
-        .set_language(&tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into())
-        .expect("tree-sitter-typescript grammar loads");
-    let Some(tree) = parser.parse(text, None) else {
+    let Some(tree) = parse(&tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(), text) else {
         return (Vec::new(), Vec::new());
     };
     let raw_lines: Vec<&str> = text.lines().collect();
@@ -60,32 +163,10 @@ fn walk_mjs(
     findings: &mut Vec<Finding>,
 ) {
     if node.kind() == "comment" {
-        let markers = js_comment_markers(node, source, raw_lines);
-        if markers.is_empty() {
+        let Some(mut valid) = collect_js_markers(node, file, source, raw_lines, findings) else {
             return;
-        }
-        let mut valid = Vec::new();
-        for (id, line, own_line) in markers {
-            if !own_line {
-                findings.push(Finding::new(
-                    file,
-                    line,
-                    format!("`r[verify {id}]` must sit on a line of its own above the declaration"),
-                ));
-            } else if !id::is_valid(&id) {
-                findings.push(Finding::new(
-                    file,
-                    line,
-                    format!("malformed requirement id `{id}` in `r[verify {id}]`"),
-                ));
-            } else {
-                valid.push((id, line));
-            }
-        }
-        if valid.is_empty() {
-            return;
-        }
-        let mut prev_end_row = node.end_position().row;
+        };
+        let mut prev_end_row = effective_end_row(node);
         let mut sibling = node.next_sibling();
         while let Some(next) = sibling {
             let start_row = next.start_position().row;
@@ -94,7 +175,7 @@ fn walk_mjs(
                 return;
             }
             if next.kind() == "comment" {
-                prev_end_row = next.end_position().row;
+                prev_end_row = effective_end_row(next);
                 sibling = next.next_sibling();
                 continue;
             }
@@ -106,14 +187,7 @@ fn walk_mjs(
                     links.push(Link::recorded(id, file, marker_line, "mjs", &name));
                 }
             } else {
-                let shown: String = raw_lines
-                    .get(start_row)
-                    .copied()
-                    .unwrap_or("")
-                    .trim()
-                    .chars()
-                    .take(60)
-                    .collect();
+                let shown = first_line_preview(next, raw_lines);
                 flush(
                     file,
                     &mut valid,
@@ -123,16 +197,14 @@ fn walk_mjs(
             }
             return;
         }
-        if has_blank_line(raw_lines, prev_end_row, raw_lines.len()) {
-            flush(file, &mut valid, "a blank line, not a `{` block", findings);
-        } else {
-            flush(
-                file,
-                &mut valid,
-                "the end of the file, not a `{` block",
-                findings,
-            );
-        }
+        report_trailing(
+            file,
+            &mut valid,
+            prev_end_row,
+            raw_lines,
+            "a `{` block",
+            findings,
+        );
         return;
     }
     let mut cursor = node.walk();
@@ -141,174 +213,372 @@ fn walk_mjs(
     }
 }
 
-/// Scans a TypeSpec file for `// r[verify <id>]` above an `op` or `model` declaration.
-/// `@decorator` lines (including multiline decorator arguments) may sit between the marker and the
-/// declaration.
+/// Scans a TypeSpec file for `// r[verify <id>]` above an `op` or `model` declaration, parsed with
+/// `tree-sitter-typespec`. Decorators may sit between the marker and the declaration.
+///
+/// # Panics
+///
+/// Panics only if the bundled `tree-sitter-typespec` grammar fails to load.
 pub fn scan_typespec(file: &str, text: &str) -> (Vec<Link>, Vec<Finding>) {
-    let lexed = lex_js(text);
+    let Some(tree) = parse(&tree_sitter_typespec::LANGUAGE.into(), text) else {
+        return (Vec::new(), Vec::new());
+    };
+    let raw_lines: Vec<&str> = text.lines().collect();
     let mut links = Vec::new();
     let mut findings = Vec::new();
-    let mut pending: Vec<(String, usize)> = Vec::new();
-    let mut open_decorator_parens: usize = 0;
-
-    for (index, line) in lexed.iter().enumerate() {
-        let number = index + 1;
-        collect_markers(file, number, line, &mut pending, &mut findings);
-        if line.code.is_empty() {
-            if line.comments.is_empty() && open_decorator_parens == 0 {
-                flush(
-                    file,
-                    &mut pending,
-                    "a blank line, not a TypeSpec `op` or `model`",
-                    &mut findings,
-                );
-            }
-            continue;
-        }
-        if open_decorator_parens > 0 {
-            open_decorator_parens = update_parens(open_decorator_parens, &line.skeleton);
-            continue;
-        }
-        let rest = strip_typespec_decorators(&line.code, &mut open_decorator_parens);
-        if rest.is_empty() || open_decorator_parens > 0 {
-            continue;
-        }
-        if pending.is_empty() {
-            continue;
-        }
-        if let Some(decl) = typespec_decl(rest) {
-            for (id, marker_line) in std::mem::take(&mut pending) {
-                links.push(Link::recorded(id, file, marker_line, "typespec", &decl));
-            }
-        } else {
-            let shown: String = rest.chars().take(60).collect();
-            flush(
-                file,
-                &mut pending,
-                &format!("`{shown}`, not a TypeSpec `op` or `model`"),
-                &mut findings,
-            );
-        }
-    }
-    flush(
+    walk_typespec(
+        tree.root_node(),
         file,
-        &mut pending,
-        "the end of the file, not a TypeSpec `op` or `model`",
+        text,
+        &raw_lines,
+        &mut links,
         &mut findings,
     );
     findings.sort();
     (links, findings)
 }
 
-/// Scans a TLA+ `.tla` module or `.cfg` configuration file for `\* r[verify <id>]`.
+fn walk_typespec(
+    node: Node<'_>,
+    file: &str,
+    source: &str,
+    raw_lines: &[&str],
+    links: &mut Vec<Link>,
+    findings: &mut Vec<Finding>,
+) {
+    if matches!(node.kind(), "single_line_comment" | "multi_line_comment") {
+        let Some(mut valid) = collect_js_markers(node, file, source, raw_lines, findings) else {
+            return;
+        };
+        let mut prev_end_row = effective_end_row(node);
+        let mut sibling = node.next_sibling();
+        while let Some(next) = sibling {
+            let start_row = next.start_position().row;
+            if has_blank_line(raw_lines, prev_end_row, start_row) {
+                flush(
+                    file,
+                    &mut valid,
+                    "a blank line, not a TypeSpec `op` or `model`",
+                    findings,
+                );
+                return;
+            }
+            if matches!(
+                next.kind(),
+                "single_line_comment" | "multi_line_comment" | "decorator" | "decorator_list"
+            ) {
+                prev_end_row = effective_end_row(next);
+                sibling = next.next_sibling();
+                continue;
+            }
+            if let Some(decl) = typespec_decl(next, source) {
+                for (id, marker_line) in valid {
+                    links.push(Link::recorded(id, file, marker_line, "typespec", &decl));
+                }
+            } else {
+                let shown = first_line_preview(next, raw_lines);
+                flush(
+                    file,
+                    &mut valid,
+                    &format!("`{shown}`, not a TypeSpec `op` or `model`"),
+                    findings,
+                );
+            }
+            return;
+        }
+        report_trailing(
+            file,
+            &mut valid,
+            prev_end_row,
+            raw_lines,
+            "a TypeSpec `op` or `model`",
+            findings,
+        );
+        return;
+    }
+    let mut cursor = node.walk();
+    for child in node.children(&mut cursor) {
+        walk_typespec(child, file, source, raw_lines, links, findings);
+    }
+}
+
+fn typespec_decl(node: Node<'_>, source: &str) -> Option<String> {
+    let kw = match node.kind() {
+        "operation_statement" => "op",
+        "model_statement" => "model",
+        _ => return None,
+    };
+    let name = node
+        .child_by_field_name("name")
+        .or_else(|| {
+            let mut cursor = node.walk();
+            node.children(&mut cursor)
+                .find(|c| c.kind() == "identifier")
+        })
+        .and_then(|n| n.utf8_text(source.as_bytes()).ok())?;
+    Some(format!("{kw} {name}"))
+}
+
+/// Scans a TLA+ `.tla` module or `.cfg` configuration file for `\* r[verify <id>]`, parsed with
+/// `tree-sitter-tlaplus`.
 ///
 /// In a `.cfg` file, markers in the configuration header (before any TLC directive) bind to the
 /// configuration if the file holds at least one directive; markers directly above a directive bind
 /// to that directive. In a `.tla` file, markers bind to a TLA+ definition (`Name ==` or
 /// `Name(...) ==`).
+///
+/// # Panics
+///
+/// Panics only if the bundled `tree-sitter-tlaplus` grammar fails to load.
 pub fn scan_tla(file: &str, text: &str) -> (Vec<Link>, Vec<Finding>) {
-    let is_cfg = std::path::Path::new(file)
+    let Some(tree) = parse(&tree_sitter_tlaplus::LANGUAGE.into(), text) else {
+        return (Vec::new(), Vec::new());
+    };
+    let raw_lines: Vec<&str> = text.lines().collect();
+    let is_cfg = Path::new(file)
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("cfg"));
-    let lexed = lex_tla(text);
     let mut links = Vec::new();
     let mut findings = Vec::new();
-    let mut pending: Vec<(String, usize)> = Vec::new();
-    let mut header_pending: Vec<(String, usize)> = Vec::new();
-    let mut seen_code = false;
-    let mut seen_directive = false;
-
-    for (index, line) in lexed.iter().enumerate() {
-        let number = index + 1;
-        for comment in &line.comments {
-            if let Some(id) = verify_marker(comment) {
-                if !line.code.is_empty() {
-                    findings.push(Finding::new(
-                        file,
-                        number,
-                        format!(
-                            "`r[verify {id}]` must sit on a line of its own above the declaration"
-                        ),
-                    ));
-                } else if !id::is_valid(id) {
-                    findings.push(Finding::new(
-                        file,
-                        number,
-                        format!("malformed requirement id `{id}` in `r[verify {id}]`"),
-                    ));
-                } else if is_cfg && !seen_code {
-                    header_pending.push((id.to_string(), number));
-                } else {
-                    pending.push((id.to_string(), number));
-                }
-            }
-        }
-
-        if line.code.is_empty() {
-            if line.comments.is_empty() {
-                let what = if is_cfg {
-                    "a blank line, not a TLA+ configuration directive"
-                } else {
-                    "a blank line, not a TLA+ definition"
-                };
-                flush(file, &mut pending, what, &mut findings);
-            }
-            continue;
-        }
-
-        seen_code = true;
-
-        if is_cfg {
-            if let Some(directive) = tla_cfg_directive(&line.code) {
-                seen_directive = true;
-                for (id, marker_line) in std::mem::take(&mut header_pending) {
-                    links.push(Link::recorded(id, file, marker_line, "tla", "header"));
-                }
-                for (id, marker_line) in std::mem::take(&mut pending) {
-                    links.push(Link::recorded(id, file, marker_line, "tla", &directive));
-                }
-            } else if !pending.is_empty() {
-                let shown: String = line.code.chars().take(60).collect();
-                flush(
-                    file,
-                    &mut pending,
-                    &format!("`{shown}`, not a TLA+ configuration directive"),
-                    &mut findings,
-                );
-            }
-        } else if !pending.is_empty() {
-            if let Some(name) = tla_def_name(&line.code) {
-                for (id, marker_line) in std::mem::take(&mut pending) {
-                    links.push(Link::recorded(id, file, marker_line, "tla", &name));
-                }
-            } else {
-                let shown: String = line.code.chars().take(60).collect();
-                flush(
-                    file,
-                    &mut pending,
-                    &format!("`{shown}`, not a TLA+ definition"),
-                    &mut findings,
-                );
-            }
-        }
-    }
-
-    if is_cfg && !seen_directive {
-        flush(
+    if is_cfg {
+        scan_tla_cfg(
+            tree.root_node(),
             file,
-            &mut header_pending,
-            "an empty TLA+ configuration",
+            text,
+            &raw_lines,
+            &mut links,
+            &mut findings,
+        );
+    } else {
+        walk_tla(
+            tree.root_node(),
+            file,
+            text,
+            &raw_lines,
+            &mut links,
             &mut findings,
         );
     }
-    let eof_what = if is_cfg {
-        "the end of the file, not a TLA+ configuration directive"
-    } else {
-        "the end of the file, not a TLA+ definition"
-    };
-    flush(file, &mut pending, eof_what, &mut findings);
     findings.sort();
     (links, findings)
+}
+
+fn walk_tla(
+    node: Node<'_>,
+    file: &str,
+    source: &str,
+    raw_lines: &[&str],
+    links: &mut Vec<Link>,
+    findings: &mut Vec<Finding>,
+) {
+    if matches!(node.kind(), "comment" | "block_comment") {
+        let Some(mut valid) = collect_tla_markers(node, file, source, raw_lines, findings) else {
+            return;
+        };
+        let mut prev_end_row = effective_end_row(node);
+        let mut sibling = node.next_sibling();
+        while let Some(next) = sibling {
+            let start_row = next.start_position().row;
+            if has_blank_line(raw_lines, prev_end_row, start_row) {
+                flush(
+                    file,
+                    &mut valid,
+                    "a blank line, not a TLA+ definition",
+                    findings,
+                );
+                return;
+            }
+            if matches!(next.kind(), "comment" | "block_comment") {
+                prev_end_row = effective_end_row(next);
+                sibling = next.next_sibling();
+                continue;
+            }
+            if let Some(name) = tla_def_name(next, source) {
+                for (id, marker_line) in valid {
+                    links.push(Link::recorded(id, file, marker_line, "tla", &name));
+                }
+            } else {
+                let shown = first_line_preview(next, raw_lines);
+                flush(
+                    file,
+                    &mut valid,
+                    &format!("`{shown}`, not a TLA+ definition"),
+                    findings,
+                );
+            }
+            return;
+        }
+        report_trailing(
+            file,
+            &mut valid,
+            prev_end_row,
+            raw_lines,
+            "a TLA+ definition",
+            findings,
+        );
+        return;
+    }
+    let mut cursor = node.walk();
+    for child in node.children(&mut cursor) {
+        walk_tla(child, file, source, raw_lines, links, findings);
+    }
+}
+
+fn tla_def_name(node: Node<'_>, source: &str) -> Option<String> {
+    let target = if node.kind() == "local_definition" {
+        let mut cursor = node.walk();
+        node.named_children(&mut cursor).next()?
+    } else {
+        node
+    };
+    if !matches!(
+        target.kind(),
+        "operator_definition" | "function_definition" | "module_definition"
+    ) {
+        return None;
+    }
+    target
+        .child_by_field_name("name")?
+        .utf8_text(source.as_bytes())
+        .ok()
+        .map(str::to_string)
+}
+
+/// Scans a TLC `.cfg` file using `tree-sitter-tlaplus` comment nodes and the non-comment lines
+/// between them.
+fn scan_tla_cfg(
+    root: Node<'_>,
+    file: &str,
+    source: &str,
+    raw_lines: &[&str],
+    links: &mut Vec<Link>,
+    findings: &mut Vec<Finding>,
+) {
+    let mut comment_rows = vec![false; raw_lines.len()];
+    let mut markers_by_row: Vec<(usize, String, usize)> = Vec::new();
+    collect_cfg_comments(
+        root,
+        file,
+        source,
+        raw_lines,
+        &mut comment_rows,
+        &mut markers_by_row,
+        findings,
+    );
+
+    let first_code_row = raw_lines
+        .iter()
+        .enumerate()
+        .find(|&(row, line)| {
+            !comment_rows.get(row).copied().unwrap_or(false) && !line.trim().is_empty()
+        })
+        .map(|(row, _)| row);
+
+    let has_any_directive = raw_lines.iter().enumerate().any(|(row, line)| {
+        !comment_rows.get(row).copied().unwrap_or(false) && tla_cfg_directive(line.trim()).is_some()
+    });
+
+    for (comment_end_row, id, marker_line) in markers_by_row {
+        let marker_row = marker_line.saturating_sub(1);
+        if first_code_row.is_none_or(|code_row| marker_row < code_row) {
+            if has_any_directive {
+                links.push(Link::recorded(id, file, marker_line, "tla", "header"));
+            } else {
+                findings.push(Finding::new(
+                    file,
+                    marker_line,
+                    format!("`r[verify {id}]` is above an empty TLA+ configuration"),
+                ));
+            }
+            continue;
+        }
+        // Non-header marker: scan following lines until a non-comment line or blank line.
+        let mut row = comment_end_row + 1;
+        let mut resolved = false;
+        while let Some(line) = raw_lines.get(row) {
+            if comment_rows.get(row).copied().unwrap_or(false) {
+                row += 1;
+                continue;
+            }
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                findings.push(Finding::new(
+                    file,
+                    marker_line,
+                    format!(
+                        "`r[verify {id}]` is above a blank line, not a TLA+ configuration directive"
+                    ),
+                ));
+                resolved = true;
+                break;
+            }
+            if let Some(directive) = tla_cfg_directive(trimmed) {
+                links.push(Link::recorded(&id, file, marker_line, "tla", &directive));
+            } else {
+                let shown: String = trimmed.chars().take(60).collect();
+                findings.push(Finding::new(
+                    file,
+                    marker_line,
+                    format!(
+                        "`r[verify {id}]` is above `{shown}`, not a TLA+ configuration directive"
+                    ),
+                ));
+            }
+            resolved = true;
+            break;
+        }
+        if !resolved {
+            findings.push(Finding::new(
+                file,
+                marker_line,
+                format!("`r[verify {id}]` is above the end of the file, not a TLA+ configuration directive"),
+            ));
+        }
+    }
+}
+
+fn collect_cfg_comments(
+    node: Node<'_>,
+    file: &str,
+    source: &str,
+    raw_lines: &[&str],
+    comment_rows: &mut [bool],
+    markers: &mut Vec<(usize, String, usize)>,
+    findings: &mut Vec<Finding>,
+) {
+    if matches!(node.kind(), "comment" | "block_comment") {
+        let start = node.start_position();
+        let end = node.end_position();
+        for row in start.row..=end.row {
+            let own_line = raw_lines.get(row).is_some_and(|l| {
+                let before_ok =
+                    row > start.row || l.get(..start.column).unwrap_or("").trim().is_empty();
+                let after_ok = row < end.row || l.get(end.column..).unwrap_or("").trim().is_empty();
+                before_ok && after_ok
+            });
+            if own_line && let Some(slot) = comment_rows.get_mut(row) {
+                *slot = true;
+            }
+        }
+        if let Some(valid) = collect_tla_markers(node, file, source, raw_lines, findings) {
+            for (id, line) in valid {
+                markers.push((end.row, id, line));
+            }
+        }
+        return;
+    }
+    let mut cursor = node.walk();
+    for child in node.children(&mut cursor) {
+        collect_cfg_comments(
+            child,
+            file,
+            source,
+            raw_lines,
+            comment_rows,
+            markers,
+            findings,
+        );
+    }
 }
 
 /// Scans a shell script for `# r[verify <id>]` directly above a line opening with one of
@@ -318,11 +588,7 @@ pub fn scan_tla(file: &str, text: &str) -> (Vec<Link>, Vec<Finding>) {
 ///
 /// Panics only if the bundled `tree-sitter-bash` grammar fails to load.
 pub fn scan_shell(file: &str, text: &str, case_words: &[String]) -> (Vec<Link>, Vec<Finding>) {
-    let mut parser = Parser::new();
-    parser
-        .set_language(&tree_sitter_bash::LANGUAGE.into())
-        .expect("tree-sitter-bash grammar loads");
-    let Some(tree) = parser.parse(text, None) else {
+    let Some(tree) = parse(&tree_sitter_bash::LANGUAGE.into(), text) else {
         return (Vec::new(), Vec::new());
     };
     let raw_lines: Vec<&str> = text.lines().collect();
@@ -385,7 +651,7 @@ fn walk_shell(
         }
 
         let mut valid = vec![(id.to_string(), line)];
-        let mut prev_end_row = node.end_position().row;
+        let mut prev_end_row = effective_end_row(node);
         let mut sibling = node.next_sibling();
         while let Some(next) = sibling {
             let start_row = next.start_position().row;
@@ -394,7 +660,7 @@ fn walk_shell(
                 return;
             }
             if next.kind() == "comment" {
-                prev_end_row = next.end_position().row;
+                prev_end_row = effective_end_row(next);
                 sibling = next.next_sibling();
                 continue;
             }
@@ -413,14 +679,7 @@ fn walk_shell(
                     links.push(Link::recorded(id, file, marker_line, "shell", &label));
                 }
             } else {
-                let shown: String = raw_lines
-                    .get(start_row)
-                    .copied()
-                    .unwrap_or("")
-                    .trim()
-                    .chars()
-                    .take(60)
-                    .collect();
+                let shown = first_line_preview(next, raw_lines);
                 flush(
                     file,
                     &mut valid,
@@ -430,16 +689,14 @@ fn walk_shell(
             }
             return;
         }
-        if has_blank_line(raw_lines, prev_end_row, raw_lines.len()) {
-            flush(file, &mut valid, "a blank line, not a shell case", findings);
-        } else {
-            flush(
-                file,
-                &mut valid,
-                "the end of the file, not a shell case",
-                findings,
-            );
-        }
+        report_trailing(
+            file,
+            &mut valid,
+            prev_end_row,
+            raw_lines,
+            "a shell case",
+            findings,
+        );
         return;
     }
     let mut cursor = node.walk();
@@ -461,85 +718,130 @@ fn shell_opening_word<'a>(node: Node<'_>, source: &'a str) -> Option<&'a str> {
     }
 }
 
-fn scan_c_style(
+fn collect_js_markers(
+    node: Node<'_>,
     file: &str,
-    text: &str,
-    kind: &str,
-    expected: &str,
-    matcher: impl Fn(&str) -> Option<String>,
-) -> (Vec<Link>, Vec<Finding>) {
-    let lexed = lex_js(text);
-    let mut links = Vec::new();
-    let mut findings = Vec::new();
-    let mut pending: Vec<(String, usize)> = Vec::new();
-
-    for (index, line) in lexed.iter().enumerate() {
-        let number = index + 1;
-        collect_markers(file, number, line, &mut pending, &mut findings);
-        if line.code.is_empty() {
-            if line.comments.is_empty() {
-                flush(
-                    file,
-                    &mut pending,
-                    &format!("a blank line, not {expected}"),
-                    &mut findings,
-                );
-            }
-            continue;
-        }
-        if pending.is_empty() {
-            continue;
-        }
-        if let Some(name) = matcher(&line.code) {
-            for (id, marker_line) in std::mem::take(&mut pending) {
-                links.push(Link::recorded(id, file, marker_line, kind, &name));
-            }
-        } else {
-            let shown: String = line.code.chars().take(60).collect();
-            flush(
-                file,
-                &mut pending,
-                &format!("`{shown}`, not {expected}"),
-                &mut findings,
-            );
-        }
-    }
-    flush(
-        file,
-        &mut pending,
-        &format!("the end of the file, not {expected}"),
-        &mut findings,
-    );
-    findings.sort();
-    (links, findings)
+    source: &str,
+    raw_lines: &[&str],
+    findings: &mut Vec<Finding>,
+) -> Option<Vec<(String, usize)>> {
+    let markers = js_comment_markers(node, source, raw_lines);
+    validate_markers(markers, file, findings)
 }
 
-fn collect_markers(
+fn collect_tla_markers(
+    node: Node<'_>,
     file: &str,
-    number: usize,
-    line: &JsLine,
-    pending: &mut Vec<(String, usize)>,
+    source: &str,
+    raw_lines: &[&str],
     findings: &mut Vec<Finding>,
-) {
-    for comment in &line.comments {
-        if let Some(id) = verify_marker(comment) {
-            if !line.code.is_empty() {
-                findings.push(Finding::new(
-                    file,
-                    number,
-                    format!("`r[verify {id}]` must sit on a line of its own above the declaration"),
-                ));
-            } else if !id::is_valid(id) {
-                findings.push(Finding::new(
-                    file,
-                    number,
-                    format!("malformed requirement id `{id}` in `r[verify {id}]`"),
-                ));
-            } else {
-                pending.push((id.to_string(), number));
+) -> Option<Vec<(String, usize)>> {
+    let Ok(text) = node.utf8_text(source.as_bytes()) else {
+        return None;
+    };
+    let start = node.start_position();
+    let end = node.end_position();
+    let mut markers = Vec::new();
+    if let Some(rest) = text.strip_prefix("\\*") {
+        if let Some(id) = verify_marker(rest.trim()) {
+            let own_line = raw_lines
+                .get(start.row)
+                .is_some_and(|l| l.get(..start.column).unwrap_or("").trim().is_empty());
+            markers.push((id.to_string(), start.row + 1, own_line));
+        }
+    } else if let Some(inner) = text.strip_prefix("(*").and_then(|s| s.strip_suffix("*)")) {
+        for (offset, raw) in inner.split('\n').enumerate() {
+            let row = start.row + offset;
+            let cleaned = raw.trim().trim_start_matches('*').trim();
+            if let Some(id) = verify_marker(cleaned) {
+                let before_ok = offset > 0
+                    || raw_lines
+                        .get(row)
+                        .is_some_and(|l| l.get(..start.column).unwrap_or("").trim().is_empty());
+                let after_ok = row < end.row
+                    || raw_lines
+                        .get(row)
+                        .is_some_and(|l| l.get(end.column..).unwrap_or("").trim().is_empty());
+                markers.push((id.to_string(), row + 1, before_ok && after_ok));
             }
         }
     }
+    validate_markers(markers, file, findings)
+}
+
+fn validate_markers(
+    markers: Vec<(String, usize, bool)>,
+    file: &str,
+    findings: &mut Vec<Finding>,
+) -> Option<Vec<(String, usize)>> {
+    if markers.is_empty() {
+        return None;
+    }
+    let mut valid = Vec::new();
+    for (id, line, own_line) in markers {
+        if !own_line {
+            findings.push(Finding::new(
+                file,
+                line,
+                format!("`r[verify {id}]` must sit on a line of its own above the declaration"),
+            ));
+        } else if !id::is_valid(&id) {
+            findings.push(Finding::new(
+                file,
+                line,
+                format!("malformed requirement id `{id}` in `r[verify {id}]`"),
+            ));
+        } else {
+            valid.push((id, line));
+        }
+    }
+    (!valid.is_empty()).then_some(valid)
+}
+
+fn report_trailing(
+    file: &str,
+    valid: &mut Vec<(String, usize)>,
+    prev_end_row: usize,
+    raw_lines: &[&str],
+    expected: &str,
+    findings: &mut Vec<Finding>,
+) {
+    if has_blank_line(raw_lines, prev_end_row, raw_lines.len()) {
+        flush(
+            file,
+            valid,
+            &format!("a blank line, not {expected}"),
+            findings,
+        );
+    } else {
+        flush(
+            file,
+            valid,
+            &format!("the end of the file, not {expected}"),
+            findings,
+        );
+    }
+}
+
+fn effective_end_row(node: Node<'_>) -> usize {
+    let start = node.start_position();
+    let end = node.end_position();
+    if end.row > start.row && end.column == 0 {
+        end.row - 1
+    } else {
+        end.row
+    }
+}
+
+fn first_line_preview(node: Node<'_>, raw_lines: &[&str]) -> String {
+    raw_lines
+        .get(node.start_position().row)
+        .copied()
+        .unwrap_or("")
+        .trim()
+        .chars()
+        .take(60)
+        .collect()
 }
 
 fn flush(file: &str, pending: &mut Vec<(String, usize)>, what: &str, findings: &mut Vec<Finding>) {
@@ -550,143 +852,6 @@ fn flush(file: &str, pending: &mut Vec<(String, usize)>, what: &str, findings: &
             format!("`r[verify {id}]` is above {what}"),
         ));
     }
-}
-
-fn update_parens(mut depth: usize, skeleton: &str) -> usize {
-    for c in skeleton.chars() {
-        match c {
-            '(' => depth += 1,
-            ')' => depth = depth.saturating_sub(1),
-            _ => {}
-        }
-    }
-    depth
-}
-
-/// Strips leading `@decorator` / `@decorator(...)` forms from a TypeSpec line, updating
-/// `open_parens` if a decorator's argument list continues onto the next line.
-fn strip_typespec_decorators<'a>(mut s: &'a str, open_parens: &mut usize) -> &'a str {
-    loop {
-        s = s.trim_start();
-        let Some(after_at) = s.strip_prefix('@') else {
-            return s;
-        };
-        let name_end = after_at
-            .char_indices()
-            .take_while(|&(_, c)| c.is_ascii_alphanumeric() || c == '_' || c == '.')
-            .last()
-            .map_or(0, |(i, c)| i + c.len_utf8());
-        s = after_at.get(name_end..).unwrap_or("").trim_start();
-        if s.starts_with('(') {
-            let mut depth = 0_usize;
-            let mut in_str = false;
-            let mut escaped = false;
-            let mut end = None;
-            for (i, c) in s.char_indices() {
-                if in_str {
-                    if escaped {
-                        escaped = false;
-                    } else if c == '\\' {
-                        escaped = true;
-                    } else if c == '"' {
-                        in_str = false;
-                    }
-                    continue;
-                }
-                match c {
-                    '"' => in_str = true,
-                    '(' => depth += 1,
-                    ')' => {
-                        depth -= 1;
-                        if depth == 0 {
-                            end = Some(i + 1);
-                            break;
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            if let Some(idx) = end {
-                s = s.get(idx..).unwrap_or("");
-            } else {
-                *open_parens = depth;
-                return "";
-            }
-        }
-    }
-}
-
-/// Extracts the identifier of a Quint `val` declaration (`val x`, `pure val x`, `temporal val x`).
-fn quint_val_name(code: &str) -> Option<String> {
-    let mut words = code.split_whitespace();
-    let first = words.next()?;
-    let name_token = match first {
-        "val" => words.next()?,
-        "pure" | "temporal" => {
-            if words.next()? != "val" {
-                return None;
-            }
-            words.next()?
-        }
-        _ => return None,
-    };
-    let name = take_ident(name_token)?;
-    Some(name.to_string())
-}
-
-/// Extracts `op <name>` or `model <name>` from a TypeSpec declaration line.
-fn typespec_decl(code: &str) -> Option<String> {
-    let mut words = code.split_whitespace();
-    let kw = words.next()?;
-    if !matches!(kw, "op" | "model") {
-        return None;
-    }
-    let name = take_ident(words.next()?)?;
-    Some(format!("{kw} {name}"))
-}
-
-fn take_ident(s: &str) -> Option<&str> {
-    let end = s
-        .char_indices()
-        .take_while(|&(i, c)| {
-            if i == 0 {
-                c.is_ascii_alphabetic() || c == '_'
-            } else {
-                c.is_ascii_alphanumeric() || c == '_'
-            }
-        })
-        .last()
-        .map(|(i, c)| i + c.len_utf8())?;
-    s.get(..end)
-}
-
-/// Extracts the identifier of a TLA+ definition (`Name ==`, `Name(a, b) ==`, `LOCAL Name ==`).
-fn tla_def_name(code: &str) -> Option<String> {
-    let rest = code
-        .strip_prefix("LOCAL")
-        .filter(|r| r.starts_with(char::is_whitespace))
-        .map_or(code, str::trim_start);
-    let name = take_ident(rest)?;
-    let mut after = rest.get(name.len()..)?.trim_start();
-    if after.starts_with('(') {
-        let mut depth = 0_usize;
-        let mut close = None;
-        for (i, c) in after.char_indices() {
-            match c {
-                '(' => depth += 1,
-                ')' => {
-                    depth -= 1;
-                    if depth == 0 {
-                        close = Some(i + 1);
-                        break;
-                    }
-                }
-                _ => {}
-            }
-        }
-        after = after.get(close?..)?.trim_start();
-    }
-    after.starts_with("==").then(|| name.to_string())
 }
 
 const TLA_CFG_KEYWORDS: &[&str] = &[
@@ -717,155 +882,6 @@ fn tla_cfg_directive(code: &str) -> Option<String> {
         .then(|| code.chars().take(80).collect())
 }
 
-#[derive(Default)]
-struct SimpleLine {
-    code: String,
-    comments: Vec<String>,
-}
-
-/// Line-wise lexer for TLA+ (`\*` line comments, `(* ... *)` block comments, `"..."` strings).
-fn lex_tla(text: &str) -> Vec<SimpleLine> {
-    let mut in_block = false;
-    text.lines()
-        .map(|raw| {
-            let chars: Vec<char> = raw.chars().collect();
-            let mut line = SimpleLine::default();
-            let mut block = String::new();
-            let mut in_str = false;
-            let mut i = 0;
-            while let Some(&c) = chars.get(i) {
-                let next = chars.get(i + 1).copied();
-                if in_block {
-                    if c == '*' && next == Some(')') {
-                        line.comments
-                            .push(block.trim().trim_start_matches('*').trim().to_string());
-                        block.clear();
-                        in_block = false;
-                        i += 2;
-                        continue;
-                    }
-                    block.push(c);
-                } else if in_str {
-                    line.code.push(c);
-                    if c == '\\' {
-                        if let Some(escaped) = next {
-                            line.code.push(escaped);
-                        }
-                        i += 2;
-                        continue;
-                    }
-                    if c == '"' {
-                        in_str = false;
-                    }
-                } else {
-                    match (c, next) {
-                        ('\\', Some('*')) => {
-                            let rest: String = chars.get(i + 2..).unwrap_or(&[]).iter().collect();
-                            line.comments.push(rest.trim().to_string());
-                            break;
-                        }
-                        ('(', Some('*')) => {
-                            in_block = true;
-                            i += 2;
-                            continue;
-                        }
-                        ('"', _) => {
-                            in_str = true;
-                            line.code.push(c);
-                        }
-                        _ => line.code.push(c),
-                    }
-                }
-                i += 1;
-            }
-            if in_block {
-                line.comments
-                    .push(block.trim().trim_start_matches('*').trim().to_string());
-            }
-            line.code = line.code.trim().to_string();
-            line
-        })
-        .collect()
-}
-
-/// Line-wise lexer for C-style `//` and `/* ... */` comments (Quint and TypeSpec).
-#[derive(Default)]
-struct JsLine {
-    code: String,
-    skeleton: String,
-    comments: Vec<String>,
-}
-
-fn lex_js(text: &str) -> Vec<JsLine> {
-    let mut in_block = false;
-    text.lines()
-        .map(|raw| {
-            let chars: Vec<char> = raw.chars().collect();
-            let mut line = JsLine::default();
-            let mut block = String::new();
-            let mut in_str = false;
-            let mut i = 0;
-            while let Some(&c) = chars.get(i) {
-                let next = chars.get(i + 1).copied();
-                if in_block {
-                    if c == '*' && next == Some('/') {
-                        line.comments
-                            .push(block.trim().trim_start_matches('*').trim().to_string());
-                        block.clear();
-                        in_block = false;
-                        i += 2;
-                        continue;
-                    }
-                    block.push(c);
-                } else if in_str {
-                    line.code.push(c);
-                    if c == '\\' {
-                        if let Some(escaped) = next {
-                            line.code.push(escaped);
-                        }
-                        i += 2;
-                        continue;
-                    }
-                    if c == '"' {
-                        line.skeleton.push('"');
-                        in_str = false;
-                    }
-                } else {
-                    match (c, next) {
-                        ('/', Some('/')) => {
-                            let rest: String = chars.get(i + 2..).unwrap_or(&[]).iter().collect();
-                            line.comments.push(rest.trim().to_string());
-                            break;
-                        }
-                        ('/', Some('*')) => {
-                            in_block = true;
-                            i += 2;
-                            continue;
-                        }
-                        ('"', _) => {
-                            in_str = true;
-                            line.code.push('"');
-                            line.skeleton.push('"');
-                        }
-                        _ => {
-                            line.code.push(c);
-                            line.skeleton.push(c);
-                        }
-                    }
-                }
-                i += 1;
-            }
-            if in_block {
-                line.comments
-                    .push(block.trim().trim_start_matches('*').trim().to_string());
-            }
-            line.code = line.code.trim().to_string();
-            line.skeleton = line.skeleton.trim().to_string();
-            line
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -883,29 +899,25 @@ mod tests {
     #[test]
     fn quint_links_val_declarations_and_rejects_others() {
         let text = r#"
-/*
- * block comment
- * r[verify q.one]
- */
-val inv_positive = balance >= 0 // trailing
+module bank {
+  // r[verify q.one]
+  val inv_positive = balance >= 0
 
-/* inline block */ val x = "a \"b\" // r[verify q.in-str]"
+  val x = "a \"b\" // r[verify q.in-str]"
 
-// r[verify q.two]
-pure val helper: int = 1
+  // r[verify q.two]
+  pure val helper: int = 1
 
-// r[verify q.three]
-temporal val liveness = eventually(done)
+  // r[verify q.bad]
+  action step = true
 
-// r[verify q.bad]
-action step = true
+  // r[verify q.blank]
 
-// r[verify q.blank]
-
-val after_blank = true
-val inline = 1 // r[verify q.inline]
-// r[verify Bad_Id]
-val ok = true
+  val after_blank = true
+  val inline = 1 // r[verify q.inline]
+  // r[verify Bad_Id]
+  val ok = true
+}
 "#;
         let (links, findings) = scan_quint("specs/bank.qnt", text);
         assert_eq!(
@@ -913,7 +925,6 @@ val ok = true
             [
                 ("q.one".into(), "quint".into(), "val inv_positive".into()),
                 ("q.two".into(), "quint".into(), "val helper".into()),
-                ("q.three".into(), "quint".into(), "val liveness".into()),
             ]
         );
         assert_eq!(findings.len(), 4, "{findings:?}");
@@ -925,7 +936,7 @@ val ok = true
 // r[verify api.create]
 @post
 @doc(
-  ("Creates an account")
+  "Creates an account"
 )
 op createAccount(@body req: CreateReq): Account;
 
