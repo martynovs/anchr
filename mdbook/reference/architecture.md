@@ -1,6 +1,10 @@
 # Architecture
 
-`anchr`'s architecture is modeled in [architecture/anchr.c4](https://github.com/martynovs/anchr/blob/main/architecture/anchr.c4) using LikeC4. Every diagram below is generated from that model via `just architecture` (`likec4 validate` + `likec4 gen mermaid`), and `anchr` parses the same `.c4` file directly with `tree-sitter-likec4` to attach `owner:` tags to each requirement in this book.
+`anchr` is a read-only verification pipeline: it never executes test suites, invokes compilers, or mutates source code. Instead, it reads three inputs — Markdown specification pages, source/proof files parsed with `tree-sitter`, and JUnit XML reports produced locally or in CI — and turns them into check findings, CLI/JSON reports, standalone HTML previews, and mdBook requirement cards.
+
+The model lives in [architecture/anchr.c4](https://github.com/martynovs/anchr/blob/main/architecture/anchr.c4) (LikeC4). `anchr` dogfoods its own `.c4` adapter on that file so every requirement in this book carries an `owner:` tag pointing to the component responsible for it, and `anchr check` fails if the model ever drifts from the documented requirements.
+
+Developers and agents author requirements in Markdown pages and place `r[verify <id>]` markers above the tests or proofs that back them. CI pipelines run the real test suites (`cargo-nextest`, `dotnet test`, `bun test`, Playwright) and upload JUnit XML artifacts. `anchr` reads those artifacts directly — locally or downloaded from a specific branch in CI — and links every reported test location back to the configured Git forge.
 
 <!-- generated:begin architecture-index -->
 ```mermaid
@@ -30,6 +34,15 @@ graph LR
   linkStyle 2,4,6 stroke:#8D8D8D,stroke-dasharray:8 4
 ```
 <!-- generated:end architecture-index -->
+
+Inside `anchr`, data flows left to right through six focused components with no cyclic dependencies:
+
+- **Config & Globs** (`src/config.rs`) loads `anchr.toml`, expands globs (including `{a,b}` / `{,x}` brace patterns), infers each source file's language adapter from its extension, and resolves `[forge]` URLs for the configured or overridden `--branch`.
+- **Page Scanner** (`src/pages.rs`) scans Markdown pages for heading (`` #### `<id>` ``) and inline (`r[<id>]`) requirement markers while ignoring fenced code blocks, rejecting malformed IDs, duplicates, and markers without a following paragraph.
+- **Tree-Sitter Adapters** (`src/adapters/`) parse Rust, C#, JS/TS, Quint, TypeSpec, TLA+, LikeC4, and Shell using bundled `tree-sitter` grammars. Test adapters produce runnable test links matched against JUnit; proof adapters produce `recorded` links; the LikeC4 adapter produces `owner` mappings without marking unlinked requirements as satisfied or recorded.
+- **JUnit Reader** (`src/junit.rs`) loads and merges JUnit XML from explicit files, directories, or globs anywhere on disk, normalizing `cargo-nextest` suites, `dotnet test` (xUnit/NUnit) `classname` and parameterized `Method(...)` cases, `bun test` nested suites, Playwright `[project] › ` prefixes, and per-source-group omission checks.
+- **Evaluator & Checker** (`src/evaluate.rs`, `src/check.rs`, `src/baseline.rs`) computes leaf and parent requirement states (combining passing tests and recorded proofs as `satisfied`), enforces the baseline ratchet, and validates that every marker and `.c4` owner names a real requirement.
+- **Outputs** (`src/cli.rs`, `src/report.rs`, `src/preview.rs`, `src/mdbook.rs`) render CLI findings, text/JSON reports, standalone GFM HTML previews, and mdBook cards with clickable forge links.
 
 <!-- generated:begin architecture-components -->
 ```mermaid
@@ -67,3 +80,5 @@ graph LR
   linkStyle 8,9,10,11 stroke:#8D8D8D
 ```
 <!-- generated:end architecture-components -->
+
+Both diagrams are generated from [architecture/anchr.c4](https://github.com/martynovs/anchr/blob/main/architecture/anchr.c4) via `just architecture` (`likec4 validate` + `likec4 gen mermaid`) and rendered offline in this book by `mdbook-pele`. Run `just architecture check` to verify the blocks are up to date, or `just architecture ui` to explore the interactive LikeC4 viewer locally.
