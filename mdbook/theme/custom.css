@@ -6,6 +6,36 @@
   --mono-font: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
 }
 
+.navy {
+  --bg: #0f141e;
+  --fg: #e2e8f0;
+  --sidebar-bg: #0b1019;
+  --sidebar-fg: #cbd5e1;
+  --sidebar-non-existant: #64748b;
+  --sidebar-active: #60a5fa;
+  --sidebar-spacer: #1e293b;
+  --scrollbar: #334155;
+  --icons: #94a3b8;
+  --icons-hover: #f1f5f9;
+  --links: #60a5fa;
+  --inline-code-color: #e2e8f0;
+  --quote-bg: #161d2b;
+  --quote-border: #263044;
+  --table-border-color: #1e293b;
+  --table-header-bg: #161d2b;
+  --table-alternate-bg: rgba(22, 29, 43, 0.55);
+  --searchbar-border-color: #263044;
+  --searchbar-bg: #161d2b;
+  --searchbar-fg: #e2e8f0;
+  --searchbar-shadow-color: rgba(0, 0, 0, 0.4);
+  --searchresults-header-fg: #94a3b8;
+  --searchresults-border-color: #263044;
+  --searchresults-li-bg: #161d2b;
+  --theme-popup-bg: #161d2b;
+  --theme-popup-border: #263044;
+  --theme-hover: #1e293b;
+}
+
 .coal {
   --bg: #0d1117;
   --fg: #e6edf3;
