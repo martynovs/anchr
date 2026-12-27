@@ -100,6 +100,16 @@ large-files:
             | awk '{printf "  %6s lines  %7.1f KB  %s\n",$1,$2/1024,$3}'
     fi
 
+# Build the Handbook into tmp/handbook using the local anchr binary.
+handbook dest="tmp/handbook":
+    cargo build --quiet
+    PATH="$(pwd)/target/debug:$PATH" mdbook build handbook --dest-dir "$(pwd)/{{ dest }}"
+
+# Serve the Handbook locally for review.
+handbook-serve:
+    cargo build --quiet
+    PATH="$(pwd)/target/debug:$PATH" mdbook serve handbook --open
+
 # Clear temporary files from ./tmp.
 tmp:
     @mkdir -p tmp

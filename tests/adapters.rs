@@ -43,6 +43,7 @@ fn rlink(id: &str, test: &str) -> (String, String) {
     (id.to_string(), test.to_string())
 }
 
+// r[verify adapter.rust.links]
 #[test]
 fn rust_marker_above_a_test_names_it_as_nextest_does() {
     let (links, findings) = scan_rust("// r[verify a.b]\n#[test]\nfn case() {}\n");
@@ -252,6 +253,7 @@ fn pair(binary: &str, modules: &str) -> Result<(String, String), String> {
 
 const DECLARED: &str = "[package]\nname = \"p\"\nautotests = false\n\n[[test]]\nname = \"integration\"\npath = \"tests/main.rs\"\n";
 
+// r[verify adapter.rust.targets]
 #[test]
 fn rust_target_declared_and_library_and_binaries() {
     let dir = rust_project(&[
@@ -398,6 +400,7 @@ fn tslink(id: &str, name: &str) -> (String, String) {
     (id.to_string(), format!("tests/sample.test.ts {name}"))
 }
 
+// r[verify adapter.typescript.links]
 #[test]
 fn ts_top_level_and_nested_describes_and_modifiers() {
     let text = r#"
@@ -559,6 +562,7 @@ fn recorded_pairs(links: Vec<Link>) -> Vec<(String, String, String)> {
         .collect()
 }
 
+// r[verify adapter.recorded.quint]
 #[test]
 fn quint_links_val_declarations_and_rejects_others() {
     let text = r#"
@@ -596,6 +600,7 @@ module bank {
     assert_eq!(findings.len(), 5, "{findings:?}");
 }
 
+// r[verify adapter.recorded.typespec]
 #[test]
 fn typespec_links_op_and_model_through_decorators() {
     let text = r#"
@@ -649,6 +654,7 @@ scalar Id extends string;
     assert_eq!(findings.len(), 3, "{findings:?}");
 }
 
+// r[verify adapter.recorded.mjs]
 #[test]
 fn mjs_links_brace_block_alone_on_its_line() {
     let text = r"
@@ -684,6 +690,7 @@ const z = 1; // r[verify mjs.same-line]
     assert_eq!(findings.len(), 6, "{findings:?}");
 }
 
+// r[verify adapter.recorded.tla]
 #[test]
 fn tla_links_definitions_and_cfg_headers_and_directives() {
     let tla_src = r#"
@@ -766,6 +773,7 @@ INVARIANT Other
     assert_eq!(empty_findings.len(), 1);
 }
 
+// r[verify adapter.recorded.shell]
 #[test]
 fn shell_links_case_lines_with_configured_words() {
     let text = r#"

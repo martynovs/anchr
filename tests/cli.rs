@@ -848,6 +848,7 @@ fn fullstack_fixture_links_backend_frontend_specs_models_and_scripts() {
     assert!(stdout_prev.out.contains("<!doctype html>"));
 }
 
+// r[verify cli.mdbook]
 #[test]
 fn mdbook_preprocessor_supports_html_and_transforms_chapters() {
     let project = Project::from_fixture();
@@ -938,6 +939,7 @@ fn mdbook_preprocessor_supports_html_and_transforms_chapters() {
     );
 }
 
+// r[verify cli.junit-paths]
 #[test]
 fn junit_flag_accepts_external_directory_and_glob_anywhere_on_disk() {
     let project = Project::from_fixture();

@@ -1,0 +1,10 @@
+[book]
+title = "anchr Handbook"
+src = "."
+
+[build]
+create-missing = false
+
+[preprocessor.anchr]
+command = "anchr mdbook"
+config = "../anchr.toml"

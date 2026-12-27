@@ -18,6 +18,7 @@ use tempfile::TempDir;
 
 // --- id ---
 
+// r[verify markers.id-grammar]
 #[test]
 fn id_dotted_lowercase_and_malformed_and_parent() {
     for valid in [
@@ -92,6 +93,7 @@ fn page_findings(text: &str) -> Vec<String> {
         .collect()
 }
 
+// r[verify markers.pages]
 #[test]
 fn pages_scan_markers_fences_and_findings() {
     let (reqs, found) = pages::scan(
@@ -164,6 +166,7 @@ fn pages_scan_markers_fences_and_findings() {
 
 // --- config ---
 
+// r[verify config.schema]
 #[test]
 fn config_parse_load_expand_and_adapters() {
     let full = r#"
@@ -332,6 +335,7 @@ fn check_found(requirements: &[Requirement], links: &[Link], baseline: &Baseline
         .collect()
 }
 
+// r[verify check.baseline]
 #[test]
 fn check_collect_pages_and_rules() {
     let to_pages = |items: &[(&str, &str)]| -> Vec<(String, String)> {
@@ -416,6 +420,7 @@ fn parse_junit(xml: &str) -> Junit {
     junit
 }
 
+// r[verify junit.parsing]
 #[test]
 fn junit_nextest_bun_playwright_and_edge_cases() {
     let junit = parse_junit(NEXTEST);
@@ -491,6 +496,7 @@ fn junit_nextest_bun_playwright_and_edge_cases() {
     assert_eq!(empty.lookup("s", "t"), Lookup::Absent);
 }
 
+// r[verify junit.parsing]
 #[test]
 fn junit_bun_and_playwright_path_matching() {
     let bun = r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -561,6 +567,7 @@ fn junit_bun_and_playwright_path_matching() {
 
 // --- evaluate ---
 
+// r[verify eval.states]
 #[test]
 fn evaluate_states_parents_recorded_and_counts() {
     let xml = r#"<testsuites><testsuite name="b">
@@ -621,6 +628,7 @@ fn evaluate_states_parents_recorded_and_counts() {
     );
 }
 
+// r[verify eval.states]
 #[test]
 fn evaluate_parents_recorded_and_counts() {
     let xml = r#"<testsuites><testsuite name="b">

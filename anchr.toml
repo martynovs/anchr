@@ -1,0 +1,2 @@
+pages = ["handbook/**/*.md"]
+sources = ["tests/core.rs", "tests/adapters.rs", "tests/cli.rs"]
