@@ -13,5 +13,5 @@ config = "../anchr.toml"
 command = "mdbook-pele"
 
 [output.html]
-additional-js = ["pele.global.js", "pele-init.js", "assets/figures.js"]
-additional-css = ["pele.css", "assets/figures.css"]
+additional-js = ["pele.global.js", "pele-init.js"]
+additional-css = ["pele.css"]
