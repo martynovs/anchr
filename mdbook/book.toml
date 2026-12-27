@@ -1,5 +1,5 @@
 [book]
-title = "anchr Handbook"
+title = "anchr"
 src = "."
 
 [build]

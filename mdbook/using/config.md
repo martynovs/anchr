@@ -7,7 +7,7 @@
 `anchr.toml` accepts `pages`, optional `baseline`, optional `junit`, flat `sources` globs (with adapter inferred from file extension), and optional `[[source]]` groups for per-glob options (`case-words`, `test-attributes`, or explicit `adapter`), rejecting unknown keys and globs that match no files.
 
 ```toml
-pages = ["handbook/**/*.md"]
+pages = ["mdbook/**/*.md"]
 baseline = "baseline.txt"                    # optional
 junit = ["target/nextest/default/junit.xml"] # optional
 sources = [
