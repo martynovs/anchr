@@ -1,2 +1,5 @@
 /target
 /tmp
+/mdbook/pele.global.js
+/mdbook/pele-init.js
+/mdbook/pele.css

@@ -189,9 +189,23 @@ mdbook dest="tmp/mdbook" branch="":
     if [ -n "{{ branch }}" ]; then
         cmd="anchr mdbook --branch {{ branch }} --junit $(pwd)/tmp/ci-junit"
     fi
-    PATH="$(pwd)/target/debug:$PATH" \
-        MDBOOK_PREPROCESSOR__ANCHR__COMMAND="$cmd" \
-        mdbook build mdbook --dest-dir "$(pwd)/{{ dest }}"
+    run_mdbook() {
+        PATH="$(pwd)/target/debug:$PATH" \
+            MDBOOK_PREPROCESSOR__ANCHR__COMMAND="$cmd" \
+            mdbook build mdbook --dest-dir "$(pwd)/{{ dest }}"
+    }
+    if mdbook-pele --version >/dev/null 2>&1; then
+        [ -f mdbook/pele.global.js ] || mdbook-pele install mdbook
+        run_mdbook
+    else
+        mise x github:ld3z/mdbook-pele@0.1.2 -- bash -c '
+            set -euo pipefail
+            [ -f mdbook/pele.global.js ] || mdbook-pele install mdbook
+            PATH="'"$(pwd)"'/target/debug:$PATH" \
+                MDBOOK_PREPROCESSOR__ANCHR__COMMAND="'"$cmd"'" \
+                mdbook build mdbook --dest-dir "'"$(pwd)/{{ dest }}"'"
+        '
+    fi
 
 # Serve the mdBook locally using real JUnit XML from the configured (or overridden) branch.
 mdbook-serve branch="":
@@ -203,9 +217,20 @@ mdbook-serve branch="":
     if [ -n "{{ branch }}" ]; then
         cmd="anchr mdbook --branch {{ branch }} --junit $(pwd)/tmp/ci-junit"
     fi
-    PATH="$(pwd)/target/debug:$PATH" \
-        MDBOOK_PREPROCESSOR__ANCHR__COMMAND="$cmd" \
-        mdbook serve mdbook --open
+    if mdbook-pele --version >/dev/null 2>&1; then
+        [ -f mdbook/pele.global.js ] || mdbook-pele install mdbook
+        PATH="$(pwd)/target/debug:$PATH" \
+            MDBOOK_PREPROCESSOR__ANCHR__COMMAND="$cmd" \
+            mdbook serve mdbook --open
+    else
+        mise x github:ld3z/mdbook-pele@0.1.2 -- bash -c '
+            set -euo pipefail
+            [ -f mdbook/pele.global.js ] || mdbook-pele install mdbook
+            PATH="'"$(pwd)"'/target/debug:$PATH" \
+                MDBOOK_PREPROCESSOR__ANCHR__COMMAND="'"$cmd"'" \
+                mdbook serve mdbook --open
+        '
+    fi
 
 # Clear temporary files from ./tmp.
 tmp:

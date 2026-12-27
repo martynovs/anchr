@@ -55,10 +55,15 @@ jobs:
           path: tmp/ci-junit
       - name: Install mdBook
         uses: taiki-e/install-action@mdbook
+      - name: Install mdbook-pele
+        run: |
+          curl -fsSL https://github.com/ld3z/mdbook-pele/releases/download/v0.1.2/mdbook-pele-v0.1.2-x86_64-unknown-linux-musl.tar.gz \
+            | sudo tar -xz -C /usr/local/bin mdbook-pele
       - name: Build anchr
         run: cargo build --locked
       - name: Build mdBook
         run: |
+          mdbook-pele install mdbook
           PATH="$PWD/target/debug:$PATH" \
             MDBOOK_PREPROCESSOR__ANCHR__COMMAND="anchr mdbook --junit $PWD/tmp/ci-junit" \
             mdbook build mdbook --dest-dir "$PWD/tmp/mdbook"

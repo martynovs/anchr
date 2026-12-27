@@ -9,5 +9,9 @@ create-missing = false
 command = "anchr mdbook"
 config = "../anchr.toml"
 
+[preprocessor.pele]
+command = "mdbook-pele"
+
 [output.html]
-additional-js = ["assets/mermaid-init.js"]
+additional-js = ["pele.global.js", "pele-init.js", "assets/figures.js"]
+additional-css = ["pele.css", "assets/figures.css"]
