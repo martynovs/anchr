@@ -8,7 +8,7 @@ With [mise](https://mise.jdx.dev):
 
 ```toml
 [tools]
-"github:martynovs/anchr" = "0.2.0"
+"github:martynovs/anchr" = "0.3.0"
 ```
 
 Or from source: `cargo build --release`.
