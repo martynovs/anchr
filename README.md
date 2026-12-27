@@ -113,5 +113,5 @@ Worst first: `failed` → `no-evidence` → `unlinked` → `not-evaluated` → `
 ## Development
 
 ```console
-just gate   # fmt --check, strict clippy, rustdoc, nextest, CRAP, ≥90% coverage
+just gate   # fmt --check, strict clippy, rustdoc, nextest
 ```
