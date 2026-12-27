@@ -4,7 +4,7 @@
 
 ## System Context
 
-<!-- generated:begin architecture-system -->
+<!-- generated:begin architecture-index -->
 ```mermaid
 ---
 title: "System Context"
@@ -29,7 +29,7 @@ graph TB
   linkStyle 0,1,2 stroke:#8D8D8D,stroke-dasharray:8 4
   linkStyle 3,4,5,6 stroke:#8D8D8D
 ```
-<!-- generated:end architecture-system -->
+<!-- generated:end architecture-index -->
 
 ## Components
 

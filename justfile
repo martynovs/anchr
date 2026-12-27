@@ -123,7 +123,7 @@ architecture mode="":
     rm -rf tmp/architecture && mkdir -p tmp/architecture
     "${likec4_cmd[@]}" gen mermaid --no-use-dot architecture -o tmp/architecture
     page="mdbook/architecture.md"
-    for view in system components; do
+    for view in index components; do
         mmd="tmp/architecture/${view}.mmd"
         if [ ! -f "$mmd" ]; then
             echo "architecture: missing generated $mmd" >&2

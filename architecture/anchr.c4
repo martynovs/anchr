@@ -121,13 +121,15 @@ model {
 }
 
 views {
-  view system {
+  view index {
     title 'System Context'
+    description 'How developers, CI, and git forges interact with anchr.'
     include developer, ci, forge, pages, sources, junit, anchr
   }
 
   view components of anchr {
     title 'anchr Components'
+    description 'Internal pipeline from Markdown pages, tree-sitter adapters, and JUnit XML to reports and mdBook.'
     include *
     include pages, sources, junit, forge
   }
