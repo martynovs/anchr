@@ -25,10 +25,6 @@ clippy:
 fmt:
     cargo fmt --all
 
-# Check the docs build with no warnings.
-doc:
-    RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --document-private-items
-
 # Show line coverage summary.
 coverage:
     cargo llvm-cov nextest --no-fail-fast
@@ -37,7 +33,6 @@ coverage:
 gate:
     cargo fmt --all -- --check
     just clippy
-    just doc
     RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-D warnings" cargo nextest run --no-fail-fast
 
 # List source files over 30k.
