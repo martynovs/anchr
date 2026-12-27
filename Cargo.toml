@@ -10,6 +10,7 @@ exclude = ["/tests/fixtures", "/tmp"]
 [dependencies]
 clap = { version = "4.6.10", features = ["derive"] }
 glob = "0.3.4"
+pulldown-cmark = "0.13.6"
 quick-xml = "0.43.0"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"

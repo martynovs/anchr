@@ -1,9 +1,13 @@
-//! `anchr preview`: renders a self-contained HTML report with state badges and test links.
+//! `anchr preview`: renders a self-contained HTML report with full GFM Markdown (via
+//! `pulldown-cmark`), state badges, and test links.
 
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
+use pulldown_cmark::{Options, Parser, html as cmark_html};
+
 use crate::evaluate::{Counts, Entry, State};
+use crate::pages::{Marker, closes, opens, parse_marker};
 
 /// Renders a standalone HTML document for `entries` and the Markdown pages `(file, text)`.
 #[expect(
@@ -49,10 +53,11 @@ pub fn html(entries: &[Entry], pages: &[(String, String)]) -> String {
     for (file, text) in pages {
         let _ = write!(
             out,
-            "<section class=\"page\"><h1 class=\"page-file\">{}</h1>",
+            "<section class=\"page\"><div class=\"page-file\">{}</div>",
             escape_html(file)
         );
-        render_page_body(&mut out, text, &by_id);
+        let transformed = replace_requirements(text, &by_id, false);
+        render_markdown(&mut out, &transformed);
         out.push_str("</section>");
     }
 
@@ -61,45 +66,44 @@ pub fn html(entries: &[Entry], pages: &[(String, String)]) -> String {
     out
 }
 
-#[expect(
-    clippy::let_underscore_must_use,
-    reason = "writing to a String via fmt::Write is infallible"
-)]
-fn render_page_body(out: &mut String, text: &str, by_id: &BTreeMap<&str, &Entry>) {
-    let lines: Vec<&str> = text.lines().collect();
+/// Replaces requirement markers and their paragraphs in Markdown with styled HTML cards.
+/// When `inject_style` is true (for mdBook), prepends a `<style>` block once if any requirement
+/// matched.
+pub fn replace_requirements(
+    markdown: &str,
+    by_id: &BTreeMap<&str, &Entry>,
+    inject_style: bool,
+) -> String {
+    let lines: Vec<&str> = markdown.lines().collect();
+    let mut out = String::new();
     let mut i = 0;
     let mut fence: Option<(char, usize)> = None;
-    let mut in_code = false;
+    let mut injected = false;
 
     while let Some(&raw) = lines.get(i) {
         let trimmed = raw.trim();
         if let Some(open) = fence {
-            if crate::pages::closes(trimmed, open) {
+            if closes(trimmed, open) {
                 fence = None;
-                if in_code {
-                    out.push_str("</code></pre>");
-                    in_code = false;
-                }
-            } else {
-                out.push_str(&escape_html(raw));
-                out.push('\n');
             }
+            out.push_str(raw);
+            out.push('\n');
             i += 1;
             continue;
         }
-        if let Some(open) = crate::pages::opens(trimmed) {
+        if let Some(open) = opens(trimmed) {
             fence = Some(open);
-            out.push_str("<pre><code>");
-            in_code = true;
+            out.push_str(raw);
+            out.push('\n');
             i += 1;
             continue;
         }
 
-        if let Some(marker) = crate::pages::parse_marker(trimmed)
+        if let Some(marker) = parse_marker(trimmed)
             && let Some(entry) = by_id.get(marker.id())
         {
             i += 1;
-            if matches!(marker, crate::pages::Marker::Heading(_))
+            if matches!(marker, Marker::Heading(_))
                 && lines.get(i).is_some_and(|l| l.trim().is_empty())
             {
                 i += 1;
@@ -107,35 +111,37 @@ fn render_page_body(out: &mut String, text: &str, by_id: &BTreeMap<&str, &Entry>
             let mut para = Vec::new();
             while let Some(&p) = lines.get(i) {
                 let pt = p.trim();
-                if pt.is_empty() || pt.starts_with('#') || crate::pages::parse_marker(pt).is_some()
-                {
+                if pt.is_empty() || pt.starts_with('#') || parse_marker(pt).is_some() {
                     break;
                 }
                 para.push(pt);
                 i += 1;
             }
-            render_requirement_card(out, entry, &para.join(" "));
+            if inject_style && !injected {
+                out.push_str("<style>");
+                out.push_str(CARD_CSS);
+                out.push_str("</style>\n\n");
+                injected = true;
+            }
+            render_requirement_card(&mut out, entry, &para.join(" "));
+            out.push_str("\n\n");
             continue;
         }
 
-        if trimmed.is_empty() {
-            i += 1;
-            continue;
-        }
-
-        if let Some((level, title)) = parse_heading(trimmed) {
-            let tag = level.clamp(2, 6);
-            let _ = write!(out, "<h{tag}>{}</h{tag}>", escape_html(title));
-            i += 1;
-            continue;
-        }
-
-        let _ = write!(out, "<p>{}</p>", escape_html(trimmed));
+        out.push_str(raw);
+        out.push('\n');
         i += 1;
     }
-    if in_code {
-        out.push_str("</code></pre>");
-    }
+    out
+}
+
+fn render_markdown(out: &mut String, markdown: &str) {
+    let options = Options::ENABLE_TABLES
+        | Options::ENABLE_STRIKETHROUGH
+        | Options::ENABLE_TASKLISTS
+        | Options::ENABLE_FOOTNOTES;
+    let parser = Parser::new_ext(markdown, options);
+    cmark_html::push_html(out, parser);
 }
 
 /// Renders one requirement card as HTML (reused by both `anchr preview` and `anchr mdbook`).
@@ -147,6 +153,8 @@ pub fn render_requirement_card(out: &mut String, entry: &Entry, prose: &str) {
     let id = &entry.requirement.id;
     let state = entry.state;
     let escaped_id = escape_html(id);
+    let mut prose_html = String::new();
+    render_markdown(&mut prose_html, prose);
     let _ = write!(
         out,
         "<div class=\"anchr-req\" id=\"{escaped_id}\" data-state=\"{state}\">\
@@ -154,8 +162,7 @@ pub fn render_requirement_card(out: &mut String, entry: &Entry, prose: &str) {
          <a class=\"anchr-req-id\" href=\"#{escaped_id}\">{escaped_id}</a>\
          <span class=\"anchr-badge {state}\">{state}</span>\
          </div>\
-         <p class=\"anchr-req-text\">{}</p>",
-        escape_html(prose)
+         <div class=\"anchr-req-text\">{prose_html}</div>"
     );
     if !entry.links.is_empty() {
         out.push_str("<div class=\"anchr-links\">");
@@ -176,15 +183,6 @@ pub fn render_requirement_card(out: &mut String, entry: &Entry, prose: &str) {
         out.push_str("</div>");
     }
     out.push_str("</div>");
-}
-
-fn parse_heading(line: &str) -> Option<(usize, &str)> {
-    let hashes = line.bytes().take_while(|&b| b == b'#').count();
-    if !(1..=6).contains(&hashes) {
-        return None;
-    }
-    let title = line.get(hashes..)?.strip_prefix(' ')?.trim();
-    (!title.is_empty()).then_some((hashes, title))
 }
 
 /// Escapes HTML special characters.
@@ -210,7 +208,8 @@ pub const CARD_CSS: &str = r".anchr-req{border:1px solid #30363d;border-left:3px
 .anchr-req[data-state='no-evidence']{border-left-color:#d29922}
 .anchr-req-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px}
 .anchr-req-id{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;font-weight:600;color:inherit;text-decoration:none}
-.anchr-req-text{margin:0 0 6px;font-size:14px;line-height:1.5}
+.anchr-req-text p{margin:0 0 6px;font-size:14px;line-height:1.5}
+.anchr-req-text p:last-child{margin-bottom:0}
 .anchr-badge{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;padding:2px 8px;border-radius:999px;font-weight:600}
 .anchr-badge.satisfied{color:#3fb950;background:rgba(46,160,67,.15)}
 .anchr-badge.recorded{color:#58a6ff;background:rgba(56,139,253,.15)}
@@ -229,7 +228,7 @@ const HTML_HEAD: &str = r#"<!doctype html>
 <title>anchr preview</title>
 <style>
 body{margin:0;background:#0d1117;color:#e6edf3;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;font-size:15px;line-height:1.6}
-header{position:sticky;top:0;background:rgba(13,17,23,.94);backdrop-filter:blur(8px);border-bottom:1px solid #30363d;padding:12px 24px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+header{position:sticky;top:0;z-index:10;background:rgba(13,17,23,.94);backdrop-filter:blur(8px);border-bottom:1px solid #30363d;padding:12px 24px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
 .brand{font-weight:700;font-size:16px}
 .summary{display:flex;flex-wrap:wrap;gap:6px}
 .pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;border:1px solid #30363d;background:#161b22;color:#e6edf3;cursor:pointer}
@@ -238,7 +237,18 @@ header{position:sticky;top:0;background:rgba(13,17,23,.94);backdrop-filter:blur(
 .dot.satisfied{background:#3fb950}.dot.recorded{background:#58a6ff}.dot.failed{background:#f85149}.dot.no-evidence{background:#d29922}.dot.not-evaluated,.dot.unlinked{background:#8b949e}
 main{max-width:920px;margin:0 auto;padding:24px}
 .page-file{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;color:#8b949e;border-bottom:1px solid #30363d;padding-bottom:6px;margin:24px 0 12px}
-pre{background:#161b22;border:1px solid #30363d;border-radius:8px;padding:12px;overflow-x:auto;font-size:13px}
+h1,h2,h3,h4{color:#e6edf3;margin-top:24px;margin-bottom:12px}
+h1,h2{border-bottom:1px solid #21262d;padding-bottom:6px}
+a{color:#58a6ff}
+blockquote{margin:12px 0;padding:4px 16px;color:#8b949e;border-left:3px solid #30363d}
+blockquote p{margin:6px 0}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:85%;background:rgba(110,118,129,.25);padding:2px 6px;border-radius:5px}
+pre{background:#161b22;border:1px solid #30363d;border-radius:8px;padding:12px 16px;overflow-x:auto;font-size:13px}
+pre code{background:transparent;padding:0;font-size:100%}
+table{width:100%;border-collapse:collapse;margin:14px 0;font-size:14px}
+th,td{border:1px solid #30363d;padding:8px 12px;text-align:left}
+th{background:#161b22;font-weight:600}
+tr:nth-child(even) td{background:rgba(22,27,34,.45)}
 .anchr-req{border:1px solid #30363d;border-left:3px solid #8b949e;border-radius:8px;background:#161b22;padding:12px 16px;margin:12px 0;color:#e6edf3}
 .anchr-req[data-state='satisfied']{border-left-color:#3fb950}
 .anchr-req[data-state='recorded']{border-left-color:#58a6ff}
@@ -246,7 +256,8 @@ pre{background:#161b22;border:1px solid #30363d;border-radius:8px;padding:12px;o
 .anchr-req[data-state='no-evidence']{border-left-color:#d29922}
 .anchr-req-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px}
 .anchr-req-id{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;font-weight:600;color:inherit;text-decoration:none}
-.anchr-req-text{margin:0 0 6px;font-size:14px;line-height:1.5}
+.anchr-req-text p{margin:0 0 6px;font-size:14px;line-height:1.5}
+.anchr-req-text p:last-child{margin-bottom:0}
 .anchr-badge{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;padding:2px 8px;border-radius:999px;font-weight:600}
 .anchr-badge.satisfied{color:#3fb950;background:rgba(46,160,67,.15)}
 .anchr-badge.recorded{color:#58a6ff;background:rgba(56,139,253,.15)}

@@ -891,4 +891,8 @@ fn mdbook_process_handles_items_and_errors() {
     )
     .unwrap();
     assert_eq!(abs_out, "{\"items\":[]}");
+    assert_eq!(
+        anchr::preview::escape_html("a & <b> \"c\""),
+        "a &amp; &lt;b&gt; &quot;c&quot;"
+    );
 }
