@@ -67,6 +67,17 @@ jobs:
           PATH="$PWD/target/debug:$PATH" \
             MDBOOK_PREPROCESSOR__ANCHR__COMMAND="anchr mdbook --junit $PWD/tmp/ci-junit" \
             mdbook build mdbook --dest-dir "$PWD/tmp/mdbook"
+      - name: Build LikeC4 viewer
+        run: |
+          npx --yes likec4@1.62.0 build \
+            --no-use-dot \
+            --no-build-webcomponent \
+            --use-hash-history \
+            --base /anchr/c4/ \
+            --theme dark \
+            --title "anchr Architecture" \
+            -o "$PWD/tmp/mdbook/c4" \
+            architecture
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

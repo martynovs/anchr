@@ -91,4 +91,4 @@ graph LR
 ```
 <!-- generated:end architecture-components -->
 
-Both diagrams are generated from [architecture/anchr.c4](https://github.com/martynovs/anchr/blob/main/architecture/anchr.c4) via `just architecture` (`likec4 validate` + `likec4 gen mermaid`) and rendered offline in this book by `mdbook-pele`. Run `just architecture check` to verify the blocks are up to date, or `just architecture ui` to explore the interactive LikeC4 viewer locally.
+Both diagrams are generated from [architecture/anchr.c4](https://github.com/martynovs/anchr/blob/main/architecture/anchr.c4) via `just architecture` (`likec4 validate` + `likec4 gen mermaid`) and rendered offline in this book by `mdbook-pele`. You can also explore the [interactive LikeC4 viewer](../c4/) directly in the browser, run `just architecture check` to verify the blocks are up to date, or run `just architecture ui` locally.
