@@ -22,6 +22,26 @@ impl Finding {
 
 impl fmt::Display for Finding {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}:{}: {}", self.file, self.line, self.message)
+        match self.line {
+            0 => write!(f, "{}: {}", self.file, self.message),
+            line => write!(f, "{}:{line}: {}", self.file, self.message),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finding_prints_its_place_then_its_message() {
+        assert_eq!(
+            Finding::new("a/b.md", 7, "bad").to_string(),
+            "a/b.md:7: bad"
+        );
+        assert_eq!(
+            Finding::new("junit.xml", 0, "bad").to_string(),
+            "junit.xml: bad"
+        );
     }
 }

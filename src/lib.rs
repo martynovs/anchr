@@ -1,7 +1,10 @@
+pub mod baseline;
+pub mod check;
 pub mod config;
 pub mod evaluate;
 pub mod finding;
 pub mod id;
 pub mod junit;
 pub mod pages;
+pub mod project;
 pub mod rust;
