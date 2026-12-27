@@ -72,6 +72,10 @@ pub struct Source {
     /// Opening words that identify a case line in a `shell` source.
     #[serde(default, rename = "case-words")]
     pub case_words: Vec<String>,
+    /// Optional JUnit globs covering this source group: when a matching report is non-empty,
+    /// tests in omitted files evaluate as `no-evidence` instead of `not-evaluated`.
+    #[serde(default)]
+    pub junit: Vec<String>,
 }
 
 /// Supported git forge URL layouts for source file links.
@@ -147,6 +151,8 @@ pub struct Config {
     pub pages: Vec<String>,
     #[serde(default)]
     pub baseline: Option<String>,
+    #[serde(default, rename = "carried-by")]
+    pub carried_by: Option<String>,
     #[serde(default)]
     pub junit: Vec<String>,
     #[serde(default)]
@@ -189,24 +195,48 @@ impl Config {
     }
 }
 
+/// Expands one level (recursively) of `{a,b}` or `{,x}` brace patterns.
+fn expand_braces(pattern: &str) -> Vec<String> {
+    let Some(open) = pattern.find('{') else {
+        return vec![pattern.to_string()];
+    };
+    let rest = pattern.get(open + 1..).unwrap_or("");
+    let Some(rel_close) = rest.find('}') else {
+        return vec![pattern.to_string()];
+    };
+    let prefix = pattern.get(..open).unwrap_or("");
+    let inside = rest.get(..rel_close).unwrap_or("");
+    let suffix = rest.get(rel_close + 1..).unwrap_or("");
+    let mut out = Vec::new();
+    for alt in inside.split(',') {
+        for tail in expand_braces(suffix) {
+            out.push(format!("{prefix}{alt}{tail}"));
+        }
+    }
+    out
+}
+
 /// The files under `root` that `patterns` match, as sorted paths relative to `root` with `/`
-/// separators. A pattern that matches no file is an error: a mistyped glob would pass everything.
+/// separators. Supports `{a,b}` / `{,x}` brace expansion. A pattern that matches no file is an
+/// error: a mistyped glob would pass everything.
 pub fn expand(root: &Path, patterns: &[String]) -> Result<Vec<String>, String> {
     let prefix = glob::Pattern::escape(&root.to_string_lossy());
     let mut found = Vec::new();
     for pattern in patterns {
-        let paths = glob::glob(&format!("{prefix}/{pattern}"))
-            .map_err(|e| format!("glob `{pattern}`: {e}"))?;
         let before = found.len();
-        for path in paths.flatten().filter(|p| p.is_file()) {
-            let relative = path.strip_prefix(root).unwrap_or(&path);
-            found.push(
-                relative
-                    .components()
-                    .map(|c| c.as_os_str().to_string_lossy())
-                    .collect::<Vec<_>>()
-                    .join("/"),
-            );
+        for variant in expand_braces(pattern) {
+            let paths = glob::glob(&format!("{prefix}/{variant}"))
+                .map_err(|e| format!("glob `{pattern}`: {e}"))?;
+            for path in paths.flatten().filter(|p| p.is_file()) {
+                let relative = path.strip_prefix(root).unwrap_or(&path);
+                found.push(
+                    relative
+                        .components()
+                        .map(|c| c.as_os_str().to_string_lossy())
+                        .collect::<Vec<_>>()
+                        .join("/"),
+                );
+            }
         }
         if found.len() == before {
             return Err(format!("glob `{pattern}` matches no file"));

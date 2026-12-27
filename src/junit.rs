@@ -31,6 +31,8 @@ pub enum Lookup {
 pub struct Junit {
     suites: HashSet<String>,
     cases: HashMap<(String, String), Vec<Outcome>>,
+    /// Each loaded JUnit file's normalized path and whether it contained at least one `<testcase>`.
+    reports: Vec<(String, bool)>,
     /// The files that could not be read as JUnit.
     pub malformed: Vec<String>,
 }
@@ -41,6 +43,8 @@ impl Junit {
     pub fn add(&mut self, name: &str, xml: &str) {
         match parse(xml) {
             Ok(file) => {
+                let has_cases = !file.cases.is_empty();
+                self.reports.push((name.replace('\\', "/"), has_cases));
                 self.suites.extend(file.suites);
                 for (key, outcome) in file.cases {
                     self.cases.entry(key).or_default().push(outcome);
@@ -48,6 +52,21 @@ impl Junit {
             }
             Err(_) => self.malformed.push(name.to_string()),
         }
+    }
+
+    /// Whether any non-empty JUnit report loaded in this run matches one of `globs` (either
+    /// against its full path or any `/` suffix, so config-relative globs match external CI paths).
+    pub fn has_non_empty_report(&self, globs: &[String]) -> bool {
+        self.reports.iter().any(|(path, has_cases)| {
+            *has_cases
+                && globs.iter().any(|g| {
+                    glob::Pattern::new(g).is_ok_and(|pat| {
+                        path_suffixes(path)
+                            .into_iter()
+                            .any(|cand| pat.matches(cand))
+                    })
+                })
+        })
     }
 
     pub fn lookup(&self, suite: &str, test: &str) -> Lookup {

@@ -2,7 +2,7 @@
 
 Every requirement evaluates to one state per run. A requirement takes the worst state of its links; a parent requirement takes the worst state of its cases.
 
-Worst first: `failed` → `no-evidence` → `unlinked` → `not-evaluated` → `recorded` → `satisfied`.
+Worst first: `failed` → `no-evidence` → `unlinked` → `not-evaluated` → `recorded` → `satisfied` (a passing test alongside a recorded proof reads `satisfied`; `recorded` applies only when recorded proofs are all a requirement has).
 
 | State | Meaning |
 |---|---|

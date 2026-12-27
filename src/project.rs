@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 
 use crate::adapters;
 use crate::baseline::Baseline;
-use crate::check::{check, collect_pages};
+use crate::carried::CarriedBy;
+use crate::check::{check, check_carried_by, collect_pages};
 use crate::config::{Adapter, Config, expand};
 use crate::evaluate::{Entry, evaluate};
 use crate::finding::Finding;
@@ -23,6 +24,8 @@ pub struct Project {
     pub baseline: Baseline,
     /// The baseline's path, if configured.
     pub baseline_path: Option<PathBuf>,
+    /// Architecture elements and the requirements they carry, if configured.
+    pub carried_by: CarriedBy,
     /// What reading the pages, the sources and the baseline found wrong.
     pub findings: Vec<Finding>,
 }
@@ -78,13 +81,20 @@ impl Project {
                 if !seen.insert(file.clone()) {
                     continue;
                 }
-                let (found, problems) = scan_file(
+                let (mut found, problems) = scan_file(
                     root,
                     &file,
                     source.adapter,
                     &source.test_attributes,
                     &source.case_words,
                 )?;
+                if !source.junit.is_empty() {
+                    for link in &mut found {
+                        if !link.recorded {
+                            link.report_globs.clone_from(&source.junit);
+                        }
+                    }
+                }
                 links.extend(found);
                 findings.extend(problems);
             }
@@ -121,12 +131,21 @@ impl Project {
                 None,
             )
         };
+        let carried_by = if let Some(rel) = &config.carried_by {
+            let text = read(&root.join(rel))?;
+            let (parsed, problems) = CarriedBy::parse(rel, &text)?;
+            findings.extend(problems);
+            parsed
+        } else {
+            CarriedBy::default()
+        };
         Ok(Self {
             pages,
             requirements,
             links,
             baseline,
             baseline_path,
+            carried_by,
             findings,
         })
     }
@@ -135,12 +154,19 @@ impl Project {
     pub fn check(&self) -> Vec<Finding> {
         let mut findings = self.findings.clone();
         findings.extend(check(&self.requirements, &self.links, &self.baseline));
+        findings.extend(check_carried_by(&self.requirements, &self.carried_by));
         findings.sort();
         findings.dedup();
         findings
     }
 
     pub fn evaluate(&self, junit: Option<&Junit>) -> Vec<Entry> {
-        evaluate(&self.requirements, &self.links, junit)
+        let mut entries = evaluate(&self.requirements, &self.links, junit);
+        if !self.carried_by.elements.is_empty() {
+            for entry in &mut entries {
+                entry.carried_by = self.carried_by.carriers_of(&entry.requirement.id);
+            }
+        }
+        entries
     }
 }

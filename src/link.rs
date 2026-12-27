@@ -15,6 +15,9 @@ pub struct Link {
     pub recorded: bool,
     /// Whether `binary` is a file path that may match a JUnit suite by path suffix.
     pub path_suite: bool,
+    /// Optional JUnit globs for the link's source group (when a matching report is non-empty,
+    /// an omitted file evaluates as `no-evidence`).
+    pub report_globs: Vec<String>,
 }
 
 impl Link {
@@ -34,6 +37,7 @@ impl Link {
             name: name.into(),
             recorded: false,
             path_suite: false,
+            report_globs: Vec::new(),
         }
     }
 
@@ -54,6 +58,7 @@ impl Link {
             name: name.into(),
             recorded: false,
             path_suite: true,
+            report_globs: Vec::new(),
         }
     }
 
@@ -73,6 +78,7 @@ impl Link {
             name: name.into(),
             recorded: true,
             path_suite: false,
+            report_globs: Vec::new(),
         }
     }
 }

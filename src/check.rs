@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use crate::baseline::Baseline;
+use crate::carried::CarriedBy;
 use crate::finding::Finding;
 use crate::id;
 use crate::link::Link;
@@ -83,5 +84,23 @@ pub fn check(requirements: &[Requirement], links: &[Link], baseline: &Baseline) 
     }
     findings.sort();
     findings.dedup();
+    findings
+}
+
+/// Validates that every requirement id listed in `carried_by` is defined in `requirements`.
+pub fn check_carried_by(requirements: &[Requirement], carried_by: &CarriedBy) -> Vec<Finding> {
+    let defined: HashSet<&str> = requirements.iter().map(|r| r.id.as_str()).collect();
+    let mut findings = Vec::new();
+    for (element, ids) in &carried_by.elements {
+        for id in ids {
+            if !defined.contains(id.as_str()) {
+                findings.push(Finding::new(
+                    &carried_by.file,
+                    0,
+                    format!("carried-by element `{element}` names no requirement `{id}`"),
+                ));
+            }
+        }
+    }
     findings
 }

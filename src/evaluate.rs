@@ -35,7 +35,8 @@ impl fmt::Display for State {
     }
 }
 
-/// A requirement with its state, its links each with theirs, and its cases.
+/// A requirement with its state, its links each with theirs, its cases, and any architecture
+/// elements carrying it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     pub requirement: Requirement,
@@ -43,6 +44,8 @@ pub struct Entry {
     pub links: Vec<(Link, State)>,
     /// The ids of the requirements that are cases of this one.
     pub cases: Vec<String>,
+    /// Architecture elements that carry this requirement (from `carried-by`).
+    pub carried_by: Vec<String>,
 }
 
 /// The state of one link. A recorded proof is always `recorded`; without a JUnit, a runnable test
@@ -62,6 +65,11 @@ pub fn link_state(link: &Link, junit: Option<&Junit>) -> State {
     match found {
         Lookup::Ran(Outcome::Passed) => State::Satisfied,
         Lookup::Ran(_) => State::Failed,
+        Lookup::Absent
+            if !link.report_globs.is_empty() && junit.has_non_empty_report(&link.report_globs) =>
+        {
+            State::NoEvidence
+        }
         Lookup::Skipped | Lookup::Absent => State::NotEvaluated,
         Lookup::SuiteOnly => State::NoEvidence,
     }
@@ -77,6 +85,7 @@ pub fn evaluate(requirements: &[Requirement], links: &[Link], junit: Option<&Jun
                 state: State::Unlinked,
                 links: Vec::new(),
                 cases: Vec::new(),
+                carried_by: Vec::new(),
             };
             (r.id.as_str(), entry)
         })
@@ -105,12 +114,33 @@ pub fn evaluate(requirements: &[Requirement], links: &[Link], junit: Option<&Jun
             .cases
             .iter()
             .filter_map(|c| entries.get(c.as_str()).map(|e| e.state));
-        let state = own.chain(cases).min().unwrap_or(State::Unlinked);
+        let state = combine_states(own.chain(cases));
         if let Some(slot) = entries.get_mut(id.as_str()) {
             slot.state = state;
         }
     }
     entries.into_values().collect()
+}
+
+/// Combines link or case states: worst state wins, except `satisfied` + `recorded` (with no worse
+/// state) yields `satisfied` so a passing test is not hidden by a co-existing recorded proof.
+fn combine_states(states: impl Iterator<Item = State>) -> State {
+    let mut worst: Option<State> = None;
+    let mut has_satisfied = false;
+    for state in states {
+        if state == State::Satisfied {
+            has_satisfied = true;
+        }
+        worst = Some(match worst {
+            Some(current) => current.min(state),
+            None => state,
+        });
+    }
+    match worst {
+        Some(State::Recorded) if has_satisfied => State::Satisfied,
+        Some(state) => state,
+        None => State::Unlinked,
+    }
 }
 
 /// The count of each state over the requirements that have no cases, in the order `satisfied`,

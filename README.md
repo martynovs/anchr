@@ -76,7 +76,7 @@ The **baseline** is a ratchet (one id per line; missing file = empty): unlinked 
 
 ## States
 
-Worst first: `failed` → `no-evidence` → `unlinked` → `not-evaluated` → `recorded` → `satisfied`. Counts cover leaf requirements (those with no cases).
+Worst first: `failed` → `no-evidence` → `unlinked` → `not-evaluated` → `recorded` → `satisfied` (a passing test plus a recorded proof reads `satisfied`; `recorded` applies only when recorded proofs are all a requirement has). Counts cover leaf requirements (those with no cases).
 
 | State | Means |
 |---|---|
@@ -96,7 +96,7 @@ Worst first: `failed` → `no-evidence` → `unlinked` → `not-evaluated` → `
 | `typescript` (`js`, `javascript`, `ts`, `mjs`) | `//`, `/* */` | `test`/`it` inside `describe`/`test.describe`, or standalone `{` block | JUnit (`bun test`, Playwright, Vitest, Jest) or `recorded` for `{` blocks |
 | `quint` | `//`, `/* */` | `val` (`val`, `pure val`) | `recorded` |
 | `typespec` | `//`, `/* */` | `op` or `model` (`@decorator`s allowed between) | `recorded` |
-| `tla` | `\*`, `(* *)` | `Name ==` / `Name(...) ==` in `.tla`; header/directives in `.cfg` | `recorded` |
+| `tla` | `\*`, `(* *)` | `Name ==` / `Name ≜` in `.tla`; header/directives in `.cfg` | `recorded` |
 | `shell` | `#` | command opening with a configured `case-words` entry | `recorded` |
 
 ## Development

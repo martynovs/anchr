@@ -895,6 +895,12 @@ Transfer(from, to, amt) == amt > 0
 \* r[verify tla.local]
 LOCAL Helper == TRUE
 
+\* r[verify tla.unicode]
+UnicodeInv ≜ balance ∈ ℕ
+
+\* r[verify tla.unicode-op]
+UnicodeOp(x, y) ≜ x + y > 0
+
 \* r[verify tla.blank]
 
 AfterBlank == TRUE
@@ -914,6 +920,8 @@ Ok == TRUE
             ("tla.inv".into(), "tla".into(), "TypeOK".into()),
             ("tla.op".into(), "tla".into(), "Transfer".into()),
             ("tla.local".into(), "tla".into(), "Helper".into()),
+            ("tla.unicode".into(), "tla".into(), "UnicodeInv".into()),
+            ("tla.unicode-op".into(), "tla".into(), "UnicodeOp".into()),
         ]
     );
     assert_eq!(findings.len(), 5, "{findings:?}");

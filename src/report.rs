@@ -33,6 +33,9 @@ pub fn text(entries: &[Entry]) -> String {
             "{} {} ({}:{})",
             entry.state, requirement.id, requirement.file, requirement.line
         );
+        if !entry.carried_by.is_empty() {
+            let _ = writeln!(out, "  carried-by {}", entry.carried_by.join(", "));
+        }
         for (link, state) in entry.links.iter().filter(|(_, s)| *s != State::Satisfied) {
             let _ = writeln!(
                 out,
@@ -57,6 +60,8 @@ struct Requirement<'a> {
     file: &'a str,
     line: usize,
     cases: &'a [String],
+    #[serde(rename = "carried-by", skip_serializing_if = "Vec::is_empty")]
+    carried_by: &'a Vec<String>,
     links: Vec<Link<'a>>,
 }
 
@@ -90,6 +95,7 @@ pub fn json(entries: &[Entry]) -> String {
                 file: &e.requirement.file,
                 line: e.requirement.line,
                 cases: &e.cases,
+                carried_by: &e.carried_by,
                 links: e
                     .links
                     .iter()

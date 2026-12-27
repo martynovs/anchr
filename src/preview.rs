@@ -178,6 +178,13 @@ pub fn render_requirement_card(
          </div>\
          <div class=\"anchr-req-text\">{prose_html}</div>"
     );
+    if !entry.carried_by.is_empty() {
+        let _ = write!(
+            out,
+            "<div class=\"anchr-carried\">carried by: {}</div>",
+            escape_html(&entry.carried_by.join(", "))
+        );
+    }
     if !entry.links.is_empty() {
         out.push_str("<div class=\"anchr-links\">");
         for (link, link_state) in &entry.links {
@@ -239,6 +246,7 @@ pub const CARD_CSS: &str = r".anchr-req{border:1px solid #30363d;border-left:3px
 .anchr-badge.not-evaluated,.anchr-badge.unlinked{color:#8b949e;background:rgba(139,148,158,.15)}
 .anchr-links{display:flex;flex-direction:column;gap:4px;padding-top:8px;margin-top:8px;border-top:1px solid rgba(48,54,61,.7);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:#8b949e}
 .anchr-link{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.anchr-carried{margin-top:6px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:#8b949e}
 .anchr-file{color:#58a6ff;text-decoration:none}
 .anchr-file:hover{text-decoration:underline}";
 

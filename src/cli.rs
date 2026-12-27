@@ -248,11 +248,21 @@ pub(crate) fn read_junit(
     required: bool,
 ) -> Result<Option<Junit>, String> {
     let paths: Vec<PathBuf> = if files.is_empty() {
-        match expand(root, &config.junit) {
+        let mut found_paths: Vec<PathBuf> = match expand(root, &config.junit) {
             Ok(found) => found.iter().map(|f| root.join(f)).collect(),
             Err(e) if required && !config.junit.is_empty() => return Err(e),
             Err(_) => Vec::new(),
+        };
+        for source in &config.sources {
+            if !source.junit.is_empty()
+                && let Ok(found) = expand(root, &source.junit)
+            {
+                found_paths.extend(found.iter().map(|f| root.join(f)));
+            }
         }
+        found_paths.sort();
+        found_paths.dedup();
+        found_paths
     } else {
         resolve_junit_args(files)?
     };

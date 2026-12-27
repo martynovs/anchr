@@ -1122,3 +1122,87 @@ public class SettlementTests
         ev.out
     );
 }
+
+#[test]
+fn issue_5_and_6_end_to_end_carried_by_and_source_group_junit() {
+    let project = Project::from_fixture();
+    project.write(
+        "anchr.toml",
+        r#"pages = ["docs/req.md"]
+carried-by = "carried-by.json"
+
+[[source]]
+globs = ["ui/tests/**/*.test.ts{,x}"]
+junit = ["ui/junit-bun.xml"]
+"#,
+    );
+    project.write(
+        "docs/req.md",
+        "#### `ui.present`\nPresent.\n\n#### `ui.omitted`\nOmitted.\n\n#### `arch.unlinked`\nCarried but unlinked.\n",
+    );
+    project.write(
+        "ui/tests/app.test.ts",
+        "// r[verify ui.present]\ntest('renders status', () => {});\n",
+    );
+    project.write(
+        "ui/tests/omitted.test.tsx",
+        "// r[verify ui.omitted]\ntest('never ran', () => {});\n",
+    );
+    project.write(
+        "ui/junit-bun.xml",
+        r#"<testsuites><testsuite name="ui/tests/app.test.ts"><testcase name="renders status"/></testsuite></testsuites>"#,
+    );
+    project.write(
+        "carried-by.json",
+        r#"{"web.frontend": ["ui.omitted", "arch.unlinked", "no.such.req"]}"#,
+    );
+
+    // Unknown requirement id in carried-by.json fails `anchr check`.
+    let bad_check = project.anchr(&["check"]);
+    assert_eq!(bad_check.code, 1, "{}{}", bad_check.out, bad_check.err);
+    assert!(
+        bad_check
+            .out
+            .contains("carried-by element `web.frontend` names no requirement `no.such.req`"),
+        "{}",
+        bad_check.out
+    );
+
+    // Fix carried-by.json; omitted file from non-empty source-group JUnit fails `evidence` as no-evidence.
+    project.write(
+        "carried-by.json",
+        r#"{"web.frontend": ["ui.omitted", "arch.unlinked"]}"#,
+    );
+    let ev = project.anchr(&["evidence"]);
+    assert_eq!(ev.code, 1, "{}{}", ev.out, ev.err);
+    assert!(
+        ev.out
+            .contains("ui.omitted: no-evidence: ui/tests/omitted.test.tsx never ran"),
+        "{}",
+        ev.out
+    );
+
+    // Report (text + JSON) and preview surface `carried-by` elements.
+    let rep_text = project.anchr(&["report"]);
+    assert_eq!(rep_text.code, 0, "{}", rep_text.err);
+    assert!(
+        rep_text.out.contains("carried-by web.frontend"),
+        "{}",
+        rep_text.out
+    );
+
+    let rep_json = project.anchr(&["report", "--json"]);
+    assert_eq!(rep_json.code, 0, "{}", rep_json.err);
+    let json: serde_json::Value = serde_json::from_str(&rep_json.out).unwrap();
+    let reqs = json["requirements"].as_array().unwrap();
+    assert_eq!(reqs[0]["id"], "arch.unlinked");
+    assert_eq!(reqs[0]["carried-by"], serde_json::json!(["web.frontend"]));
+
+    let prev = project.anchr(&["preview"]);
+    assert_eq!(prev.code, 0, "{}", prev.err);
+    assert!(
+        prev.out.contains("carried by: web.frontend"),
+        "{}",
+        prev.out
+    );
+}

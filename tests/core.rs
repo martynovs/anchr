@@ -794,7 +794,7 @@ fn evaluate_parents_recorded_and_counts() {
     assert_eq!(one(std::slice::from_ref(&rec), Some(&j)), State::Recorded);
     assert_eq!(
         one(&[rec, link("a", "b", "passes")], Some(&j)),
-        State::Recorded
+        State::Satisfied
     );
 
     let names: Vec<String> = [
@@ -988,5 +988,136 @@ fn mdbook_process_handles_items_and_errors() {
     assert_eq!(
         anchr::preview::escape_html("a & <b> \"c\""),
         "a &amp; &lt;b&gt; &quot;c&quot;"
+    );
+}
+
+#[test]
+fn issue_8_passing_test_plus_recorded_proof_is_satisfied() {
+    let reqs = vec![
+        Requirement {
+            id: "both.pass".into(),
+            file: "p.md".into(),
+            line: 1,
+        },
+        Requirement {
+            id: "both.fail".into(),
+            file: "p.md".into(),
+            line: 2,
+        },
+        Requirement {
+            id: "only.recorded".into(),
+            file: "p.md".into(),
+            line: 3,
+        },
+    ];
+    let links = vec![
+        Link::test("both.pass", "t.rs", 1, "b", "ok"),
+        Link::recorded("both.pass", "m.qnt", 1, "quint", "val inv"),
+        Link::test("both.fail", "t.rs", 2, "b", "bad"),
+        Link::recorded("both.fail", "m.qnt", 2, "quint", "val inv2"),
+        Link::recorded("only.recorded", "m.qnt", 3, "quint", "val inv3"),
+    ];
+    let mut junit = Junit::default();
+    junit.add(
+        "j.xml",
+        r#"<testsuites><testsuite name="b"><testcase name="ok"/><testcase name="bad"><failure/></testcase></testsuite></testsuites>"#,
+    );
+    let entries = evaluate(&reqs, &links, Some(&junit));
+    assert_eq!(entries[0].state, State::Failed);
+    assert_eq!(entries[1].state, State::Satisfied);
+    assert_eq!(entries[2].state, State::Recorded);
+}
+
+#[test]
+fn issue_6_brace_globs_and_source_group_junit_omission() {
+    let dir = TempDir::new().unwrap();
+    for file in ["web/a.test.ts", "web/b.test.tsx", "web/c.js"] {
+        let p = dir.path().join(file);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, "").unwrap();
+    }
+    assert_eq!(
+        expand(dir.path(), &["web/**/*.test.ts{,x}".into()]).unwrap(),
+        ["web/a.test.ts", "web/b.test.tsx"]
+    );
+    assert_eq!(
+        expand(dir.path(), &["web/**/*.{ts,tsx}".into()]).unwrap(),
+        ["web/a.test.ts", "web/b.test.tsx"]
+    );
+    // Unclosed brace falls back to literal pattern without panicking.
+    let _ = expand(dir.path(), &["web/{unclosed".into()]).unwrap_err();
+
+    let mut link = Link::path_test(
+        "ui.missing",
+        "web/missing.test.ts",
+        1,
+        "web/missing.test.ts",
+        "case",
+    );
+    link.report_globs = vec!["junit-bun.xml".into()];
+    let reqs = vec![Requirement {
+        id: "ui.missing".into(),
+        file: "p.md".into(),
+        line: 1,
+    }];
+
+    // Non-empty matching report -> omitted file is no-evidence.
+    let mut non_empty = Junit::default();
+    non_empty.add(
+        "ci/junit-bun.xml",
+        r#"<testsuites><testsuite name="web/other.test.ts"><testcase name="ok"/></testsuite></testsuites>"#,
+    );
+    assert_eq!(
+        evaluate(&reqs, std::slice::from_ref(&link), Some(&non_empty))[0].state,
+        State::NoEvidence
+    );
+
+    // Empty matching report -> still not-evaluated.
+    let mut empty = Junit::default();
+    empty.add("ci/junit-bun.xml", r"<testsuites></testsuites>");
+    assert_eq!(
+        evaluate(&reqs, std::slice::from_ref(&link), Some(&empty))[0].state,
+        State::NotEvaluated
+    );
+
+    // Absent matching report (only a different runner reported) -> still not-evaluated.
+    let mut other = Junit::default();
+    other.add(
+        "ci/junit-rust.xml",
+        r#"<testsuites><testsuite name="crate"><testcase name="ok"/></testsuite></testsuites>"#,
+    );
+    assert_eq!(
+        evaluate(&reqs, &[link], Some(&other))[0].state,
+        State::NotEvaluated
+    );
+}
+
+#[test]
+fn issue_5_carried_by_parse_and_check() {
+    use anchr::carried::CarriedBy;
+    use anchr::check::check_carried_by;
+
+    let _ = CarriedBy::parse("c.json", "not json").unwrap_err();
+    let (carried, findings) = CarriedBy::parse(
+        "carried-by.json",
+        r#"{"api.gateway": ["req.ok", "req.missing", "Bad_Id"], "worker": ["req.ok"]}"#,
+    )
+    .unwrap();
+    assert_eq!(findings.len(), 1);
+    assert!(findings[0].to_string().contains("malformed requirement id"));
+    assert_eq!(carried.carriers_of("req.ok"), ["api.gateway", "worker"]);
+    assert!(carried.carriers_of("req.none").is_empty());
+
+    let reqs = vec![Requirement {
+        id: "req.ok".into(),
+        file: "p.md".into(),
+        line: 1,
+    }];
+    let missing = check_carried_by(&reqs, &carried);
+    assert_eq!(missing.len(), 1);
+    assert!(
+        missing[0]
+            .to_string()
+            .contains("carried-by element `api.gateway` names no requirement `req.missing`")
     );
 }

@@ -13,6 +13,7 @@ branch = "main"                              # optional (defaults to "main"); ov
 ```toml
 pages = ["mdbook/**/*.md"]
 baseline = "baseline.txt"                    # optional
+carried-by = "carried-by.json"               # optional LikeC4 element -> [req-id] JSON export
 junit = ["target/nextest/default/junit.xml"] # optional
 sources = [
   "src/**/*.rs",
