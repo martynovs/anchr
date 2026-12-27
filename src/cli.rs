@@ -64,12 +64,18 @@ enum Command {
         /// The JUnit files of the run, else the config's `junit` globs that match.
         #[arg(long, num_args = 1.., action = clap::ArgAction::Append)]
         junit: Vec<PathBuf>,
+        /// Override `[forge].branch` for source file links.
+        #[arg(long)]
+        branch: Option<String>,
     },
     /// Run as an mdBook preprocessor (`[preprocessor.anchr] command = "anchr mdbook"`).
     Mdbook {
         /// Optional JUnit file, directory, or glob overriding config (repeatable).
         #[arg(long, action = clap::ArgAction::Append)]
         junit: Vec<PathBuf>,
+        /// Override `[forge].branch` for source file links.
+        #[arg(long)]
+        branch: Option<String>,
         /// Optional mdBook subcommand (`supports <renderer>`).
         #[command(subcommand)]
         action: Option<MdbookAction>,
@@ -111,7 +117,11 @@ where
 
 fn execute(cli: &Cli, out: &mut dyn Write) -> Result<u8, String> {
     match &cli.command {
-        Command::Mdbook { junit, action } => run_mdbook(action.as_ref(), &cli.config, junit, out),
+        Command::Mdbook {
+            junit,
+            branch,
+            action,
+        } => run_mdbook(action.as_ref(), &cli.config, junit, branch.as_deref(), out),
         command => {
             let (config, root) = Config::load(&cli.config)?;
             let project = Project::load(&config, &root)?;
@@ -130,9 +140,19 @@ fn execute(cli: &Cli, out: &mut dyn Write) -> Result<u8, String> {
                     Ok(0)
                 }
                 Command::Baseline => write_baseline(out, &project),
-                Command::Preview { out: path, junit } => {
-                    write_preview(out, &project, &config, &root, junit, path.as_deref())
-                }
+                Command::Preview {
+                    out: path,
+                    junit,
+                    branch,
+                } => write_preview(
+                    out,
+                    &project,
+                    &config,
+                    &root,
+                    junit,
+                    branch.as_deref(),
+                    path.as_deref(),
+                ),
                 Command::Mdbook { .. } => Ok(0),
             }
         }
@@ -145,11 +165,12 @@ fn write_preview(
     config: &Config,
     root: &Path,
     junit: &[PathBuf],
+    branch: Option<&str>,
     path: Option<&Path>,
 ) -> Result<u8, String> {
     let junit = read_junit(root, config, junit, false)?;
     let entries = project.evaluate(junit.as_ref());
-    let rendered = preview::html(&entries, &project.pages);
+    let rendered = preview::html(&entries, &project.pages, config.forge.as_ref(), branch);
     if let Some(target) = path {
         if let Some(dir) = target.parent().filter(|p| !p.as_os_str().is_empty()) {
             fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
@@ -167,6 +188,7 @@ fn run_mdbook(
     action: Option<&MdbookAction>,
     default_config: &Path,
     cli_junit: &[PathBuf],
+    cli_branch: Option<&str>,
     out: &mut dyn Write,
 ) -> Result<u8, String> {
     if let Some(MdbookAction::Supports { renderer }) = action {
@@ -176,7 +198,7 @@ fn run_mdbook(
     io::stdin()
         .read_to_string(&mut input)
         .map_err(|e| format!("cannot read stdin: {e}"))?;
-    let output = mdbook::process(&input, default_config, cli_junit)?;
+    let output = mdbook::process(&input, default_config, cli_junit, cli_branch)?;
     drop(write!(out, "{output}"));
     Ok(0)
 }

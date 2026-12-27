@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use crate::config::Config;
+use crate::config::{Config, Forge};
 use crate::evaluate::Entry;
 use crate::preview::replace_requirements;
 use crate::project::Project;
@@ -22,6 +22,7 @@ pub fn process(
     input: &str,
     default_config: &Path,
     cli_junit: &[PathBuf],
+    cli_branch: Option<&str>,
 ) -> Result<String, String> {
     let parsed: Value =
         serde_json::from_str(input).map_err(|e| format!("invalid mdBook JSON: {e}"))?;
@@ -52,7 +53,7 @@ pub fn process(
 
     for key in ["sections", "items"] {
         if let Some(items) = book.get_mut(key).and_then(Value::as_array_mut) {
-            transform_items(items, &by_id);
+            transform_items(items, &by_id, config.forge.as_ref(), cli_branch);
         }
     }
 
@@ -89,21 +90,31 @@ fn resolve_junit_paths(context: &Value, root: &Path) -> Vec<PathBuf> {
         })
 }
 
-fn transform_items(items: &mut [Value], by_id: &BTreeMap<&str, &Entry>) {
+fn transform_items(
+    items: &mut [Value],
+    by_id: &BTreeMap<&str, &Entry>,
+    forge: Option<&Forge>,
+    branch: Option<&str>,
+) {
     for item in items {
         let Some(chapter) = item.get_mut("Chapter") else {
             continue;
         };
         if let Some(content) = chapter.get("content").and_then(Value::as_str) {
-            chapter["content"] = Value::String(transform_markdown(content, by_id));
+            chapter["content"] = Value::String(transform_markdown(content, by_id, forge, branch));
         }
         if let Some(sub) = chapter.get_mut("sub_items").and_then(Value::as_array_mut) {
-            transform_items(sub, by_id);
+            transform_items(sub, by_id, forge, branch);
         }
     }
 }
 
 /// Replaces requirement markers and their paragraphs in Markdown with styled HTML cards.
-pub fn transform_markdown(markdown: &str, by_id: &BTreeMap<&str, &Entry>) -> String {
-    replace_requirements(markdown, by_id, true)
+pub fn transform_markdown(
+    markdown: &str,
+    by_id: &BTreeMap<&str, &Entry>,
+    forge: Option<&Forge>,
+    branch: Option<&str>,
+) -> String {
+    replace_requirements(markdown, by_id, true, forge, branch)
 }

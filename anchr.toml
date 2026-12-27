@@ -1,2 +1,6 @@
 pages = ["mdbook/**/*.md"]
 sources = ["tests/core.rs", "tests/adapters.rs", "tests/cli.rs"]
+
+[forge]
+url = "https://github.com/martynovs/anchr"
+branch = "main"

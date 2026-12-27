@@ -74,6 +74,72 @@ pub struct Source {
     pub case_words: Vec<String>,
 }
 
+/// Supported git forge URL layouts for source file links.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ForgeKind {
+    GitHub,
+    GitLab,
+    #[serde(alias = "forgejo", alias = "codeberg")]
+    Gitea,
+    Bitbucket,
+}
+
+/// Optional git forge configuration for linking source locations and selecting CI branches.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Forge {
+    /// Repository web URL (e.g. `https://github.com/owner/repo`).
+    pub url: String,
+    /// Default branch for source links and CI artifact lookup (defaults to `"main"`).
+    #[serde(default = "default_branch")]
+    pub branch: String,
+    /// Optional explicit forge kind; inferred from `url` when omitted.
+    #[serde(default)]
+    pub kind: Option<ForgeKind>,
+}
+
+fn default_branch() -> String {
+    "main".to_string()
+}
+
+impl Forge {
+    /// Returns the effective branch (CLI override if provided, otherwise configured `branch`).
+    pub fn effective_branch<'a>(&'a self, override_branch: Option<&'a str>) -> &'a str {
+        override_branch.unwrap_or(&self.branch)
+    }
+
+    /// Infers the forge kind from `url` when not explicitly configured.
+    pub fn resolved_kind(&self) -> ForgeKind {
+        if let Some(kind) = self.kind {
+            return kind;
+        }
+        let lower = self.url.to_ascii_lowercase();
+        if lower.contains("gitlab") {
+            ForgeKind::GitLab
+        } else if lower.contains("codeberg.org") || lower.contains("gitea") {
+            ForgeKind::Gitea
+        } else if lower.contains("bitbucket") {
+            ForgeKind::Bitbucket
+        } else {
+            ForgeKind::GitHub
+        }
+    }
+
+    /// Builds a clickable URL pointing at `file` and 1-based `line` on `branch`.
+    pub fn file_url(&self, file: &str, line: usize, override_branch: Option<&str>) -> String {
+        let base = self.url.trim_end_matches('/').trim_end_matches(".git");
+        let branch = self.effective_branch(override_branch);
+        let path = file.trim_start_matches('/');
+        match self.resolved_kind() {
+            ForgeKind::GitHub => format!("{base}/blob/{branch}/{path}#L{line}"),
+            ForgeKind::GitLab => format!("{base}/-/blob/{branch}/{path}#L{line}"),
+            ForgeKind::Gitea => format!("{base}/src/branch/{branch}/{path}#L{line}"),
+            ForgeKind::Bitbucket => format!("{base}/src/{branch}/{path}#lines-{line}"),
+        }
+    }
+}
+
 /// The parsed `anchr.toml`. Every path and glob is relative to the file's directory.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -83,6 +149,8 @@ pub struct Config {
     pub baseline: Option<String>,
     #[serde(default)]
     pub junit: Vec<String>,
+    #[serde(default)]
+    pub forge: Option<Forge>,
     /// Flat source globs whose adapter is inferred from each file's extension.
     #[serde(default, rename = "sources")]
     pub globs: Vec<String>,
@@ -95,6 +163,11 @@ pub struct Config {
 impl Config {
     pub fn parse(text: &str) -> Result<Self, String> {
         let config: Self = toml::from_str(text).map_err(|e| e.to_string())?;
+        if let Some(forge) = &config.forge
+            && forge.url.trim().is_empty()
+        {
+            return Err("`forge.url` must not be empty".to_string());
+        }
         for source in &config.sources {
             if source.adapter == Some(Adapter::Shell) && source.case_words.is_empty() {
                 return Err("`shell` source requires non-empty `case-words`".to_string());

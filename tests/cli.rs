@@ -846,6 +846,32 @@ fn fullstack_fixture_links_backend_frontend_specs_models_and_scripts() {
         stdout_prev.out, stdout_prev.err
     );
     assert!(stdout_prev.out.contains("<!doctype html>"));
+
+    // With `[forge]` configured, file locations become clickable links on the configured or
+    // overridden `--branch`.
+    let cfg = project.read("anchr.toml");
+    project.write(
+        "anchr.toml",
+        &format!("{cfg}\n[forge]\nurl = \"https://github.com/acme/ledger\"\nbranch = \"main\"\n"),
+    );
+    let linked_main = project.anchr(&["preview"]);
+    assert_eq!(linked_main.code, 0, "{}", linked_main.err);
+    assert!(
+        linked_main
+            .out
+            .contains("href=\"https://github.com/acme/ledger/blob/main/tests/probe.rs#L"),
+        "{}",
+        linked_main.out
+    );
+    let linked_pr = project.anchr(&["preview", "--branch", "feat/pr-42"]);
+    assert_eq!(linked_pr.code, 0, "{}", linked_pr.err);
+    assert!(
+        linked_pr
+            .out
+            .contains("href=\"https://github.com/acme/ledger/blob/feat/pr-42/tests/probe.rs#L"),
+        "{}",
+        linked_pr.out
+    );
 }
 
 // r[verify cli.mdbook]

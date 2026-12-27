@@ -6,6 +6,7 @@ use std::fmt::Write;
 
 use pulldown_cmark::{Options, Parser, html as cmark_html};
 
+use crate::config::Forge;
 use crate::evaluate::{Counts, Entry, State};
 use crate::pages::{Marker, closes, opens, parse_marker};
 
@@ -14,7 +15,12 @@ use crate::pages::{Marker, closes, opens, parse_marker};
     clippy::let_underscore_must_use,
     reason = "writing to a String via fmt::Write is infallible"
 )]
-pub fn html(entries: &[Entry], pages: &[(String, String)]) -> String {
+pub fn html(
+    entries: &[Entry],
+    pages: &[(String, String)],
+    forge: Option<&Forge>,
+    branch: Option<&str>,
+) -> String {
     let counts = Counts::of(entries);
     let by_id: BTreeMap<&str, &Entry> = entries
         .iter()
@@ -56,7 +62,7 @@ pub fn html(entries: &[Entry], pages: &[(String, String)]) -> String {
             "<section class=\"page\"><div class=\"page-file\">{}</div>",
             escape_html(file)
         );
-        let transformed = replace_requirements(text, &by_id, false);
+        let transformed = replace_requirements(text, &by_id, false, forge, branch);
         render_markdown(&mut out, &transformed);
         out.push_str("</section>");
     }
@@ -73,6 +79,8 @@ pub fn replace_requirements(
     markdown: &str,
     by_id: &BTreeMap<&str, &Entry>,
     inject_style: bool,
+    forge: Option<&Forge>,
+    branch: Option<&str>,
 ) -> String {
     let lines: Vec<&str> = markdown.lines().collect();
     let mut out = String::new();
@@ -123,7 +131,7 @@ pub fn replace_requirements(
                 out.push_str("</style>\n\n");
                 injected = true;
             }
-            render_requirement_card(&mut out, entry, &para.join(" "));
+            render_requirement_card(&mut out, entry, &para.join(" "), forge, branch);
             out.push_str("\n\n");
             continue;
         }
@@ -149,7 +157,13 @@ fn render_markdown(out: &mut String, markdown: &str) {
     clippy::let_underscore_must_use,
     reason = "writing to a String via fmt::Write is infallible"
 )]
-pub fn render_requirement_card(out: &mut String, entry: &Entry, prose: &str) {
+pub fn render_requirement_card(
+    out: &mut String,
+    entry: &Entry,
+    prose: &str,
+    forge: Option<&Forge>,
+    branch: Option<&str>,
+) {
     let id = &entry.requirement.id;
     let state = entry.state;
     let escaped_id = escape_html(id);
@@ -167,18 +181,25 @@ pub fn render_requirement_card(out: &mut String, entry: &Entry, prose: &str) {
     if !entry.links.is_empty() {
         out.push_str("<div class=\"anchr-links\">");
         for (link, link_state) in &entry.links {
+            let location = format!("{}:{}", escape_html(&link.file), link.line);
             let _ = write!(
                 out,
                 "<div class=\"anchr-link\">\
                  <span class=\"anchr-badge {link_state}\">{link_state}</span>\
-                 <span>{} {}</span>\
-                 <span class=\"anchr-file\">{}:{}</span>\
-                 </div>",
+                 <span>{} {}</span>",
                 escape_html(&link.binary),
                 escape_html(&link.name),
-                escape_html(&link.file),
-                link.line
             );
+            if let Some(forge) = forge {
+                let url = escape_html(&forge.file_url(&link.file, link.line, branch));
+                let _ = write!(
+                    out,
+                    "<a class=\"anchr-file\" href=\"{url}\" target=\"_blank\" rel=\"noopener\">{location}</a>"
+                );
+            } else {
+                let _ = write!(out, "<span class=\"anchr-file\">{location}</span>");
+            }
+            out.push_str("</div>");
         }
         out.push_str("</div>");
     }
@@ -218,7 +239,8 @@ pub const CARD_CSS: &str = r".anchr-req{border:1px solid #30363d;border-left:3px
 .anchr-badge.not-evaluated,.anchr-badge.unlinked{color:#8b949e;background:rgba(139,148,158,.15)}
 .anchr-links{display:flex;flex-direction:column;gap:4px;padding-top:8px;margin-top:8px;border-top:1px solid rgba(48,54,61,.7);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:#8b949e}
 .anchr-link{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.anchr-file{color:#58a6ff}";
+.anchr-file{color:#58a6ff;text-decoration:none}
+.anchr-file:hover{text-decoration:underline}";
 
 const HTML_HEAD: &str = r#"<!doctype html>
 <html lang="en">

@@ -67,8 +67,8 @@ case-words = ["check_case"]
 | `anchr evidence [--junit <path>...]` | evaluates links against JUnit files, directories, or globs and prints counts | any `failed`/`no-evidence` link or malformed JUnit |
 | `anchr report [--json] [--junit <path>...]` | prints counts and non-satisfied requirements (or JSON) | never |
 | `anchr baseline` | writes sorted unlinked requirement ids to the baseline file | never |
-| `anchr preview [--out <file>] [--junit <path>...]` | renders a standalone HTML preview with status badges and test links | never |
-| `anchr mdbook [--junit <path>...]` | mdBook preprocessor (`[preprocessor.anchr] command = "anchr mdbook"`) | never |
+| `anchr preview [--out <file>] [--junit <path>...] [--branch <name>]` | renders a standalone HTML preview with status badges and forge source links | never |
+| `anchr mdbook [--junit <path>...] [--branch <name>]` | mdBook preprocessor (`[preprocessor.anchr] command = "anchr mdbook"`) | never |
 
 Exit codes: `0` clean, `1` findings/failures, `2` usage/config/IO error (including `evidence` with no JUnit).
 

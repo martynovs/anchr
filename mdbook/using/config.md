@@ -4,7 +4,11 @@
 
 #### `config.schema`
 
-`anchr.toml` accepts `pages`, optional `baseline`, optional `junit`, flat `sources` globs (with adapter inferred from file extension), and optional `[[source]]` groups for per-glob options (`case-words`, `test-attributes`, or explicit `adapter`), rejecting unknown keys and globs that match no files.
+`anchr.toml` accepts `pages`, optional `baseline`, optional `junit`, flat `sources` globs (with adapter inferred from file extension), and optional `[forge]
+url = "https://github.com/martynovs/anchr"   # optional; turns file:line into clickable forge links
+branch = "main"                              # optional (defaults to "main"); override with --branch
+
+[[source]]` groups for per-glob options (`case-words`, `test-attributes`, or explicit `adapter`), rejecting unknown keys and globs that match no files.
 
 ```toml
 pages = ["mdbook/**/*.md"]
@@ -20,6 +24,10 @@ sources = [
   "models/**/*.cfg",
   "scripts/**/*.mjs",
 ]
+
+[forge]
+url = "https://github.com/martynovs/anchr"   # optional; turns file:line into clickable forge links
+branch = "main"                              # optional (defaults to "main"); override with --branch
 
 [[source]]
 globs = ["scripts/**/*.sh"]

@@ -5,7 +5,7 @@ use std::fs;
 
 use anchr::baseline::{self, Baseline};
 use anchr::check::{check, collect_pages};
-use anchr::config::{Adapter, Config, expand};
+use anchr::config::{Adapter, Config, Forge, ForgeKind, expand};
 use anchr::evaluate::{Counts, Entry, State, evaluate};
 use anchr::finding::Finding;
 use anchr::id;
@@ -330,6 +330,62 @@ case-words = ["check_case", "run_case"]
             .unwrap_err()
             .contains("case-words")
     );
+
+    let empty_forge = "pages = [\"a.md\"]\n[forge]\nurl = \"  \"\n";
+    assert!(
+        Config::parse(empty_forge)
+            .unwrap_err()
+            .contains("forge.url")
+    );
+
+    let gh = Config::parse("pages = [\"a.md\"]\n[forge]\nurl = \"https://github.com/o/r.git/\"\n")
+        .unwrap()
+        .forge
+        .unwrap();
+    assert_eq!(gh.branch, "main");
+    assert_eq!(gh.resolved_kind(), ForgeKind::GitHub);
+    assert_eq!(
+        gh.file_url("tests/a.rs", 42, None),
+        "https://github.com/o/r/blob/main/tests/a.rs#L42"
+    );
+    assert_eq!(
+        gh.file_url("tests/a.rs", 42, Some("pr/12")),
+        "https://github.com/o/r/blob/pr/12/tests/a.rs#L42"
+    );
+
+    let gl = Forge {
+        url: "https://gitlab.example.com/o/r".into(),
+        branch: "trunk".into(),
+        kind: None,
+    };
+    assert_eq!(
+        gl.file_url("src/lib.rs", 7, None),
+        "https://gitlab.example.com/o/r/-/blob/trunk/src/lib.rs#L7"
+    );
+    let cb = Forge {
+        url: "https://codeberg.org/o/r".into(),
+        branch: "main".into(),
+        kind: None,
+    };
+    assert_eq!(
+        cb.file_url("src/lib.rs", 7, None),
+        "https://codeberg.org/o/r/src/branch/main/src/lib.rs#L7"
+    );
+    let bb = Forge {
+        url: "https://bitbucket.org/o/r".into(),
+        branch: "main".into(),
+        kind: None,
+    };
+    assert_eq!(
+        bb.file_url("src/lib.rs", 7, None),
+        "https://bitbucket.org/o/r/src/main/src/lib.rs#lines-7"
+    );
+    let explicit = Forge {
+        url: "https://git.internal.corp/o/r".into(),
+        branch: "main".into(),
+        kind: Some(ForgeKind::GitLab),
+    };
+    assert_eq!(explicit.resolved_kind(), ForgeKind::GitLab);
 }
 
 // --- check ---
@@ -897,8 +953,8 @@ fn mdbook_process_handles_items_and_errors() {
     use anchr::mdbook;
     use std::path::Path;
 
-    let _ = mdbook::process("not json", Path::new("anchr.toml"), &[]).unwrap_err();
-    let _ = mdbook::process("{}", Path::new("anchr.toml"), &[]).unwrap_err();
+    let _ = mdbook::process("not json", Path::new("anchr.toml"), &[], None).unwrap_err();
+    let _ = mdbook::process("{}", Path::new("anchr.toml"), &[], None).unwrap_err();
 
     let dir = TempDir::new().unwrap();
     fs::write(
@@ -917,7 +973,7 @@ fn mdbook_process_handles_items_and_errors() {
             ]
         }
     ]);
-    let out = mdbook::process(&payload.to_string(), Path::new("anchr.toml"), &[]).unwrap();
+    let out = mdbook::process(&payload.to_string(), Path::new("anchr.toml"), &[], None).unwrap();
     assert!(out.contains("req.one") && out.contains("unlinked"), "{out}");
 
     let abs_payload = serde_json::json!([{}, { "items": [] }]);
@@ -925,6 +981,7 @@ fn mdbook_process_handles_items_and_errors() {
         &abs_payload.to_string(),
         &dir.path().join("anchr.toml"),
         &[],
+        None,
     )
     .unwrap();
     assert_eq!(abs_out, "{\"items\":[]}");
