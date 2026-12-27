@@ -17,7 +17,7 @@ Pin the release archive with [mise](https://mise.jdx.dev):
 
 ```toml
 [tools]
-"github:martynovs/anchr" = "1.0.0"
+"github:martynovs/anchr" = "0.2.0"
 ```
 
 or build it: `cargo build --release`.
@@ -320,7 +320,7 @@ failed probe.failing (docs/probes.md:6)
 - A file that is not well-formed JUnit adds nothing, is named in a finding, and leaves every link that no other file settles `no-evidence`.
 - Nextest leaves ignored tests out of its JUnit unless the profile says `report-skipped = "ignored"`; an ignored test that is absent is `no-evidence`, one that is written as skipped is `not-evaluated`.
 
-## Assumptions where the version 1 design is silent
+## Assumptions where the design is silent
 
 These are choices, not requirements. Each is a line to change if a project needs otherwise.
 
