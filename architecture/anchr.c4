@@ -114,7 +114,7 @@ model {
   anchr.junit_reader -[reads]-> junit 'parses test outcomes'
 
   anchr.page_scanner -[writes]-> anchr.evaluator 'requirements'
-  anchr.adapters -[writes]-> anchr.evaluator 'links & carried-by'
+  anchr.adapters -[writes]-> anchr.evaluator 'links & owners'
   anchr.junit_reader -[writes]-> anchr.evaluator 'test outcomes'
   anchr.evaluator -[writes]-> anchr.outputs 'evaluated entries'
   anchr.outputs -[reads]-> forge 'source file links'

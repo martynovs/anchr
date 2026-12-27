@@ -1,6 +1,6 @@
 # Architecture
 
-`anchr`'s architecture is modeled in [architecture/anchr.c4](https://github.com/martynovs/anchr/blob/main/architecture/anchr.c4) using LikeC4. Every diagram below is generated from that model via `just architecture` (`likec4 validate` + `likec4 gen mermaid`), and `anchr` parses the same `.c4` file directly with `tree-sitter-likec4` to attach `carried by:` ownership to each requirement in this book.
+`anchr`'s architecture is modeled in [architecture/anchr.c4](https://github.com/martynovs/anchr/blob/main/architecture/anchr.c4) using LikeC4. Every diagram below is generated from that model via `just architecture` (`likec4 validate` + `likec4 gen mermaid`), and `anchr` parses the same `.c4` file directly with `tree-sitter-likec4` to attach `owner:` tags to each requirement in this book.
 
 ## System Context
 
@@ -52,7 +52,7 @@ graph TB
   Junit@{ shape: doc, label: "JUnit XML" }
   Forge@{ shape: rectangle, label: "Git Forge" }
   Anchr.Page_scanner -. "`requirements`" .-> Anchr.Evaluator
-  Anchr.Adapters -. "`links & carried-by`" .-> Anchr.Evaluator
+  Anchr.Adapters -. "`links & owners`" .-> Anchr.Evaluator
   Anchr.Junit_reader -. "`test outcomes`" .-> Anchr.Evaluator
   Anchr.Evaluator -. "`evaluated entries`" .-> Anchr.Outputs
   Anchr.Config -- "`selects pages`" --> Pages

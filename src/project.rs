@@ -175,7 +175,7 @@ impl Project {
                     .collect();
                 carriers.sort();
                 carriers.dedup();
-                entry.carried_by = carriers;
+                entry.owners = carriers;
             }
         }
         entries

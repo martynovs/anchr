@@ -178,11 +178,11 @@ pub fn render_requirement_card(
          </div>\
          <div class=\"anchr-req-text\">{prose_html}</div>"
     );
-    if !entry.carried_by.is_empty() {
+    if !entry.owners.is_empty() {
         let _ = write!(
             out,
-            "<div class=\"anchr-carried\">carried by: {}</div>",
-            escape_html(&entry.carried_by.join(", "))
+            "<div class=\"anchr-owner\">owner: {}</div>",
+            escape_html(&entry.owners.join(", "))
         );
     }
     if !entry.links.is_empty() {
@@ -246,7 +246,7 @@ pub const CARD_CSS: &str = r".anchr-req{border:1px solid var(--quote-border,#303
 .anchr-badge.not-evaluated,.anchr-badge.unlinked{color:#8b949e;background:rgba(139,148,158,.16)}
 .anchr-links{display:flex;flex-direction:column;gap:5px;padding-top:9px;margin-top:9px;border-top:1px solid var(--quote-border,rgba(48,54,61,.7));font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:var(--fg,#8b949e);opacity:.9}
 .anchr-link{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.anchr-carried{margin-top:6px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;opacity:.75}
+.anchr-owner{margin-top:6px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;opacity:.75}
 .anchr-file{color:var(--links,#58a6ff);text-decoration:none}
 .anchr-file:hover{text-decoration:underline}";
 

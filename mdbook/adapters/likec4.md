@@ -10,18 +10,18 @@ sources = [
 ]
 ```
 
-## Ownership (`carried-by`) vs. Verification
+## Ownership (`owner`) vs. Verification
 
 Unlike test adapters (`rust`, `csharp`, `typescript`) or recorded proof adapters (`quint`, `typespec`, `tla`, `shell`), LikeC4 elements declare **architecture ownership** rather than proof:
 
-- Carrying a requirement does **not** mark it `satisfied` or `recorded`.
-- A carried requirement with no linked test remains `unlinked` and is reported alongside its carrying elements.
+- Owning a requirement does **not** mark it `satisfied` or `recorded`.
+- An owned requirement with no linked test remains `unlinked` and is reported alongside its owning elements.
 - Any element referencing a malformed or undefined requirement ID fails `anchr check` at the exact `file:line`.
-- Carrying elements appear in `anchr report` (`carried-by <elements>`), `anchr report --json` (`"carried-by": [...]`), and `anchr preview` / `anchr mdbook` cards (`carried by: <elements>`).
+- Owning elements appear in `anchr report` (`owner <elements>`), `anchr report --json` (`"owners": [...]`), and `anchr preview` / `anchr mdbook` cards (`owner: <elements>`).
 
 #### `adapter.likec4`
 
-The LikeC4 adapter parses `.c4` files with `tree-sitter-likec4` and associates architecture elements (`// r[verify <id>]` above elements/`extend` blocks or `metadata { requirements ... }`) as `carried-by` owners without marking unlinked requirements as satisfied or recorded.
+The LikeC4 adapter parses `.c4` files with `tree-sitter-likec4` and associates architecture elements (`// r[verify <id>]` above elements/`extend` blocks or `metadata { requirements ... }`) as requirement owners without marking unlinked requirements as satisfied or recorded.
 
 ## Linking Elements to Requirements
 

@@ -44,8 +44,8 @@ pub struct Entry {
     pub links: Vec<(Link, State)>,
     /// The ids of the requirements that are cases of this one.
     pub cases: Vec<String>,
-    /// Architecture elements that carry this requirement (from `carried-by`).
-    pub carried_by: Vec<String>,
+    /// Architecture elements that own this requirement (from `.c4` models).
+    pub owners: Vec<String>,
 }
 
 /// The state of one link. A recorded proof is always `recorded`; without a JUnit, a runnable test
@@ -85,7 +85,7 @@ pub fn evaluate(requirements: &[Requirement], links: &[Link], junit: Option<&Jun
                 state: State::Unlinked,
                 links: Vec::new(),
                 cases: Vec::new(),
-                carried_by: Vec::new(),
+                owners: Vec::new(),
             };
             (r.id.as_str(), entry)
         })

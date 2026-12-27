@@ -1204,11 +1204,11 @@ model {
         ev.out
     );
 
-    // Report (text + JSON) and preview surface `carried-by` elements from `.c4`.
+    // Report (text + JSON) and preview surface `owner` elements from `.c4`.
     let rep_text = project.anchr(&["report"]);
     assert_eq!(rep_text.code, 0, "{}", rep_text.err);
     assert!(
-        rep_text.out.contains("carried-by web.frontend"),
+        rep_text.out.contains("owner web.frontend"),
         "{}",
         rep_text.out
     );
@@ -1218,13 +1218,9 @@ model {
     let json: serde_json::Value = serde_json::from_str(&rep_json.out).unwrap();
     let reqs = json["requirements"].as_array().unwrap();
     assert_eq!(reqs[0]["id"], "arch.unlinked");
-    assert_eq!(reqs[0]["carried-by"], serde_json::json!(["web.frontend"]));
+    assert_eq!(reqs[0]["owners"], serde_json::json!(["web.frontend"]));
 
     let prev = project.anchr(&["preview"]);
     assert_eq!(prev.code, 0, "{}", prev.err);
-    assert!(
-        prev.out.contains("carried by: web.frontend"),
-        "{}",
-        prev.out
-    );
+    assert!(prev.out.contains("owner: web.frontend"), "{}", prev.out);
 }

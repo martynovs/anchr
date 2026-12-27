@@ -96,7 +96,7 @@ Worst first: `failed` → `no-evidence` → `unlinked` → `not-evaluated` → `
 | `typescript` (`js`, `javascript`, `ts`, `mjs`) | `//`, `/* */` | `test`/`it` inside `describe`/`test.describe`, or standalone `{` block | JUnit (`bun test`, Playwright, Vitest, Jest) or `recorded` for `{` blocks |
 | `quint` | `//`, `/* */` | `val` (`val`, `pure val`) | `recorded` |
 | `typespec` | `//`, `/* */` | `op` or `model` (`@decorator`s allowed between) | `recorded` |
-| `likec4` (`c4`) | `//`, `/* */`, `metadata { requirements ... }` | LikeC4 element or `extend` block (nested FQN) | `carried-by` (architecture ownership) |
+| `likec4` (`c4`) | `//`, `/* */`, `metadata { requirements ... }` | LikeC4 element or `extend` block (nested FQN) | `owner` (architecture ownership) |
 | `tla` | `\*`, `(* *)` | `Name ==` / `Name ≜` in `.tla`; header/directives in `.cfg` | `recorded` |
 | `shell` | `#` | command opening with a configured `case-words` entry | `recorded` |
 
