@@ -105,3 +105,7 @@ Worst first: `failed` → `no-evidence` → `unlinked` → `not-evaluated` → `
 ```console
 just gate   # fmt --check, strict clippy, nextest, CRAP ≤30, coverage ≥90%
 ```
+
+## License
+
+[MIT](LICENSE)
