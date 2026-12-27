@@ -1,9 +1,5 @@
 specification {
-  element actor {
-    style {
-      shape person
-    }
-  }
+  element actor
   element system
   element component
   element artifact {
@@ -103,15 +99,19 @@ model {
 
   developer -[writes]-> pages 'defines requirements'
   developer -[writes]-> sources 'adds verify markers'
+  developer -[reads]-> anchr 'runs check / preview / mdbook'
+
   ci -[writes]-> junit 'uploads test results'
+  ci -[reads]-> anchr 'runs check & publishes book'
 
-  anchr.config -[reads]-> pages 'selects pages'
-  anchr.config -[reads]-> sources 'selects sources'
-  anchr.config -[reads]-> junit 'selects reports'
+  anchr.config -[writes]-> anchr.page_scanner 'page globs'
+  anchr.config -[writes]-> anchr.adapters 'source globs & adapters'
+  anchr.config -[writes]-> anchr.junit_reader 'junit globs'
+  anchr.config -[writes]-> anchr.outputs 'forge URL & branch'
 
-  anchr.page_scanner -[reads]-> pages 'extracts requirements'
-  anchr.adapters -[reads]-> sources 'extracts links & carries'
-  anchr.junit_reader -[reads]-> junit 'parses test outcomes'
+  anchr.page_scanner -[reads]-> pages 'reads requirements'
+  anchr.adapters -[reads]-> sources 'reads links & owners'
+  anchr.junit_reader -[reads]-> junit 'reads test outcomes'
 
   anchr.page_scanner -[writes]-> anchr.evaluator 'requirements'
   anchr.adapters -[writes]-> anchr.evaluator 'links & owners'
@@ -124,12 +124,14 @@ views {
   view index {
     title 'System Context'
     description 'How developers, CI, and git forges interact with anchr.'
-    include developer, ci, forge, pages, sources, junit, anchr
+    autoLayout LeftRight
+    include developer, ci, anchr, pages, sources, junit, forge
   }
 
   view components of anchr {
     title 'anchr Components'
     description 'Internal pipeline from Markdown pages, tree-sitter adapters, and JUnit XML to reports and mdBook.'
+    autoLayout LeftRight
     include *
     include pages, sources, junit, forge
   }
