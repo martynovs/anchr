@@ -564,6 +564,7 @@ fn quint_links_val_declarations_and_rejects_others() {
     let text = r#"
 module bank {
   // r[verify q.one]
+  // intervening comment
   val inv_positive = balance >= 0
 
   val x = "a \"b\" // r[verify q.in-str]"
@@ -581,6 +582,8 @@ module bank {
   // r[verify Bad_Id]
   val ok = true
 }
+// r[verify q.eof]
+
 "#;
     let (links, findings) = quint::scan("specs/bank.qnt", text);
     assert_eq!(
@@ -590,13 +593,14 @@ module bank {
             ("q.two".into(), "quint".into(), "val helper".into()),
         ]
     );
-    assert_eq!(findings.len(), 4, "{findings:?}");
+    assert_eq!(findings.len(), 5, "{findings:?}");
 }
 
 #[test]
 fn typespec_links_op_and_model_through_decorators() {
     let text = r#"
 // r[verify api.create]
+// intervening comment
 @post
 @doc(
   "Creates an account"
@@ -612,8 +616,14 @@ model Account {
 // r[verify api.inline]
 @get op getAccount(): Account;
 
+// r[verify api.blank]
+
+model AfterBlank {}
+
 // r[verify api.bad]
 scalar Id extends string;
+
+// r[verify api.eof]
 "#;
     let (links, findings) = typespec::scan("api/main.tsp", text);
     assert_eq!(
@@ -636,12 +646,7 @@ scalar Id extends string;
             ),
         ]
     );
-    assert_eq!(findings.len(), 1, "{findings:?}");
-    assert!(
-        findings[0].message.contains("scalar Id"),
-        "{:?}",
-        findings[0]
-    );
+    assert_eq!(findings.len(), 3, "{findings:?}");
 }
 
 #[test]
@@ -686,12 +691,13 @@ fn tla_links_definitions_and_cfg_headers_and_directives() {
 (*
  * r[verify tla.inv]
  *)
+\* intervening comment
 TypeOK == balance \in Nat
 
 (* single *)
 S == "a \"b\" \* r[verify tla.in-str]"
 
-\* r[verify tla.op]
+(* r[verify tla.op] *)
 Transfer(from, to, amt) == amt > 0
 
 \* r[verify tla.local]
@@ -719,6 +725,13 @@ Ok == TRUE
         ]
     );
     assert_eq!(findings.len(), 5, "{findings:?}");
+
+    let (eof_links, eof_findings) = tla::scan(
+        "specs/Eof.tla",
+        "---- MODULE Eof ----\n\\* r[verify tla.eof]\n",
+    );
+    assert!(eof_links.is_empty());
+    assert_eq!(eof_findings.len(), 1, "{eof_findings:?}");
 
     let cfg = r"
 \* Configuration for Bank

@@ -406,11 +406,10 @@ fn modules(below: &Path) -> Vec<String> {
 }
 
 fn declares_mod(root_file: &Path, name: &str) -> bool {
-    let Ok(text) = fs::read_to_string(root_file) else {
-        return false;
-    };
-    parse(&tree_sitter_rust::LANGUAGE.into(), &text)
-        .is_some_and(|tree| has_external_mod(tree.root_node(), &text, name))
+    fs::read_to_string(root_file).is_ok_and(|text| {
+        parse(&tree_sitter_rust::LANGUAGE.into(), &text)
+            .is_some_and(|tree| has_external_mod(tree.root_node(), &text, name))
+    })
 }
 
 fn has_external_mod(node: Node<'_>, source: &str, name: &str) -> bool {

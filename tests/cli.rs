@@ -800,3 +800,27 @@ fn baseline_command_reports_error_when_target_is_read_only() {
     assert_eq!(run.code, 2, "{}{}", run.out, run.err);
     assert!(run.err.contains("cannot write"), "{}", run.err);
 }
+
+#[test]
+fn fullstack_fixture_links_backend_frontend_specs_models_and_scripts() {
+    let project = Project::new();
+    project.link("tests/probe.rs", "kept", "backend.kept");
+    project.link("src/lib.rs", "unit_in_lib", "backend.unit");
+
+    let check = project.anchr(&["check", "--config", "anchr-fullstack.toml"]);
+    assert_eq!(check.code, 0, "{}{}", check.out, check.err);
+
+    let ev = project.anchr(&["evidence", "--config", "anchr-fullstack.toml"]);
+    assert_eq!(ev.code, 0, "{}{}", ev.out, ev.err);
+    assert_eq!(
+        ev.out.trim(),
+        "satisfied 5, failed 0, no-evidence 0, not-evaluated 0, recorded 7, unlinked 0"
+    );
+
+    let rep = project.anchr(&["report", "--json", "--config", "anchr-fullstack.toml"]);
+    assert_eq!(rep.code, 0, "{}{}", rep.out, rep.err);
+    let json: serde_json::Value = serde_json::from_str(&rep.out).unwrap();
+    assert_eq!(json["counts"]["satisfied"], 5);
+    assert_eq!(json["counts"]["recorded"], 7);
+    assert_eq!(json["counts"]["unlinked"], 0);
+}

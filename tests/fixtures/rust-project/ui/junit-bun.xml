@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="bun test" tests="2" assertions="2" failures="0" skipped="0" time="0.03844">
+  <testsuite name="tests/app.test.ts" file="tests/app.test.ts" tests="2" assertions="2" failures="0" skipped="0" time="0.016773" hostname="home.local" timestamp="2026-12-27T15:34:55.224Z">
+    <testcase name="renders status summary" classname="" time="0.000027" file="tests/app.test.ts" line="4" assertions="1" />
+    <testsuite name="auth" file="tests/app.test.ts" line="8" tests="1" assertions="1" failures="0" skipped="0" time="0" hostname="home.local" timestamp="2026-12-27T15:34:55.224Z">
+      <testsuite name="session" file="tests/app.test.ts" line="9" tests="1" assertions="1" failures="0" skipped="0" time="0" hostname="home.local" timestamp="2026-12-27T15:34:55.224Z">
+        <testcase name="refreshes expired token" classname="session &gt; auth" time="0.000009" file="tests/app.test.ts" line="11" assertions="1" />
+      </testsuite>
+    </testsuite>
+  </testsuite>
+</testsuites>

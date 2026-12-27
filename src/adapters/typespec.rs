@@ -106,12 +106,8 @@ fn declaration(node: Node<'_>, source: &str) -> Option<String> {
         _ => return None,
     };
     let name = node
-        .child_by_field_name("name")
-        .or_else(|| {
-            let mut cursor = node.walk();
-            node.children(&mut cursor)
-                .find(|c| c.kind() == "identifier")
-        })
-        .and_then(|n| n.utf8_text(source.as_bytes()).ok())?;
+        .child_by_field_name("name")?
+        .utf8_text(source.as_bytes())
+        .ok()?;
     Some(format!("{kw} {name}"))
 }

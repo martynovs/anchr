@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites id="" name="" tests="1" failures="0" skipped="0" errors="0" time="0.412">
+  <testsuite name="login.spec.ts" timestamp="2026-12-27T12:00:00.000Z" hostname="chromium" tests="1" failures="0" skipped="0" time="0.412" errors="0">
+    <testcase name="[chromium] › Login › signs in from the login form" classname="login.spec.ts" time="0.412" />
+  </testsuite>
+</testsuites>
