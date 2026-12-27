@@ -19,7 +19,11 @@ use crate::preview::{CARD_CSS, render_requirement_card};
 use crate::project::Project;
 
 /// Processes an mdBook `[context, book]` JSON payload and returns the transformed `book` JSON.
-pub fn process(input: &str, default_config: &Path) -> Result<String, String> {
+pub fn process(
+    input: &str,
+    default_config: &Path,
+    cli_junit: &[PathBuf],
+) -> Result<String, String> {
     let parsed: Value =
         serde_json::from_str(input).map_err(|e| format!("invalid mdBook JSON: {e}"))?;
     let pair = parsed
@@ -35,7 +39,11 @@ pub fn process(input: &str, default_config: &Path) -> Result<String, String> {
     let config_path = resolve_config_path(context, default_config);
     let (config, root) = Config::load(&config_path)?;
     let project = Project::load(&config, &root)?;
-    let junit_paths = resolve_junit_paths(context, &root);
+    let junit_paths = if cli_junit.is_empty() {
+        resolve_junit_paths(context, &root)
+    } else {
+        cli_junit.to_vec()
+    };
     let junit = crate::cli::read_junit(&root, &config, &junit_paths, false)?;
     let entries = project.evaluate(junit.as_ref());
     let by_id: BTreeMap<&str, &Entry> = entries

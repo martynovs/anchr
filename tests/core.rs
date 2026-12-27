@@ -860,8 +860,8 @@ fn mdbook_process_handles_items_and_errors() {
     use anchr::mdbook;
     use std::path::Path;
 
-    let _ = mdbook::process("not json", Path::new("anchr.toml")).unwrap_err();
-    let _ = mdbook::process("{}", Path::new("anchr.toml")).unwrap_err();
+    let _ = mdbook::process("not json", Path::new("anchr.toml"), &[]).unwrap_err();
+    let _ = mdbook::process("{}", Path::new("anchr.toml"), &[]).unwrap_err();
 
     let dir = TempDir::new().unwrap();
     fs::write(
@@ -880,11 +880,15 @@ fn mdbook_process_handles_items_and_errors() {
             ]
         }
     ]);
-    let out = mdbook::process(&payload.to_string(), Path::new("anchr.toml")).unwrap();
+    let out = mdbook::process(&payload.to_string(), Path::new("anchr.toml"), &[]).unwrap();
     assert!(out.contains("req.one") && out.contains("unlinked"), "{out}");
 
     let abs_payload = serde_json::json!([{}, { "items": [] }]);
-    let abs_out =
-        mdbook::process(&abs_payload.to_string(), &dir.path().join("anchr.toml")).unwrap();
+    let abs_out = mdbook::process(
+        &abs_payload.to_string(),
+        &dir.path().join("anchr.toml"),
+        &[],
+    )
+    .unwrap();
     assert_eq!(abs_out, "{\"items\":[]}");
 }

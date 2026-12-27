@@ -937,3 +937,51 @@ fn mdbook_preprocessor_supports_html_and_transforms_chapters() {
         "{sub}"
     );
 }
+
+#[test]
+fn junit_flag_accepts_external_directory_and_glob_anywhere_on_disk() {
+    let project = Project::from_fixture();
+    project.link("tests/probe.rs", "kept", "backend.kept");
+    project.link("src/lib.rs", "unit_in_lib", "backend.unit");
+
+    // Copy all three JUnit files to an external artifact directory outside the repo.
+    let artifacts = TempDir::new().unwrap();
+    let nested = artifacts.path().join("ci/sub");
+    fs::create_dir_all(&nested).unwrap();
+    fs::write(artifacts.path().join("rust.xml"), project.read("junit.xml")).unwrap();
+    fs::write(artifacts.path().join("notes.txt"), "ignored").unwrap();
+    fs::write(nested.join("bun.xml"), project.read("ui/junit-bun.xml")).unwrap();
+    fs::write(
+        nested.join("pw.xml"),
+        project.read("ui/junit-playwright.xml"),
+    )
+    .unwrap();
+
+    // Passing the external directory recursively loads all XML files.
+    let by_dir = project.anchr(&["evidence", "--junit", artifacts.path().to_str().unwrap()]);
+    assert_eq!(by_dir.code, 0, "{}{}", by_dir.out, by_dir.err);
+    assert_eq!(
+        by_dir.out.trim(),
+        "satisfied 5, failed 0, no-evidence 0, not-evaluated 0, recorded 7, unlinked 0"
+    );
+
+    // Passing an external glob also works.
+    let glob_arg = format!("{}/**/*.xml", artifacts.path().display());
+    let by_glob = project.anchr(&["evidence", "--junit", &glob_arg]);
+    assert_eq!(by_glob.code, 0, "{}{}", by_glob.out, by_glob.err);
+    assert_eq!(
+        by_glob.out.trim(),
+        "satisfied 5, failed 0, no-evidence 0, not-evaluated 0, recorded 7, unlinked 0"
+    );
+
+    // Empty directory or non-matching glob is a clear usage error (exit 2).
+    let empty_dir = TempDir::new().unwrap();
+    let err_dir = project.anchr(&["evidence", "--junit", empty_dir.path().to_str().unwrap()]);
+    assert_eq!(err_dir.code, 2, "{}{}", err_dir.out, err_dir.err);
+    assert!(err_dir.err.contains("contains no `.xml` files"));
+
+    let bad_glob = format!("{}/*.xml", empty_dir.path().display());
+    let err_glob = project.anchr(&["evidence", "--junit", &bad_glob]);
+    assert_eq!(err_glob.code, 2, "{}{}", err_glob.out, err_glob.err);
+    assert!(err_glob.err.contains("matches no file"));
+}

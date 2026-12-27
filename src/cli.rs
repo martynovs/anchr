@@ -67,6 +67,9 @@ enum Command {
     },
     /// Run as an mdBook preprocessor (`[preprocessor.anchr] command = "anchr mdbook"`).
     Mdbook {
+        /// Optional JUnit files, directories, or globs overriding config.
+        #[arg(long, num_args = 1.., action = clap::ArgAction::Append)]
+        junit: Vec<PathBuf>,
         /// Optional mdBook subcommand (`supports <renderer>`).
         #[command(subcommand)]
         action: Option<MdbookAction>,
@@ -108,7 +111,7 @@ where
 
 fn execute(cli: &Cli, out: &mut dyn Write) -> Result<u8, String> {
     match &cli.command {
-        Command::Mdbook { action } => run_mdbook(action.as_ref(), &cli.config, out),
+        Command::Mdbook { junit, action } => run_mdbook(action.as_ref(), &cli.config, junit, out),
         command => {
             let (config, root) = Config::load(&cli.config)?;
             let project = Project::load(&config, &root)?;
@@ -163,6 +166,7 @@ fn write_preview(
 fn run_mdbook(
     action: Option<&MdbookAction>,
     default_config: &Path,
+    cli_junit: &[PathBuf],
     out: &mut dyn Write,
 ) -> Result<u8, String> {
     if let Some(MdbookAction::Supports { renderer }) = action {
@@ -172,7 +176,7 @@ fn run_mdbook(
     io::stdin()
         .read_to_string(&mut input)
         .map_err(|e| format!("cannot read stdin: {e}"))?;
-    let output = mdbook::process(&input, default_config)?;
+    let output = mdbook::process(&input, default_config, cli_junit)?;
     drop(write!(out, "{output}"));
     Ok(0)
 }
@@ -213,9 +217,8 @@ fn evidence(
     Ok(code)
 }
 
-/// The JUnit of the run: the files given (a path as the shell resolves it), else the config's
-/// `junit` globs. `None` when there is no file; with `required`, a glob that matches nothing is an
-/// error.
+/// The JUnit of the run: the files/directories/globs given on the CLI, else the config's `junit`
+/// globs. `None` when there is no file; with `required`, a glob that matches nothing is an error.
 pub(crate) fn read_junit(
     root: &Path,
     config: &Config,
@@ -229,7 +232,7 @@ pub(crate) fn read_junit(
             Err(_) => Vec::new(),
         }
     } else {
-        files.to_vec()
+        resolve_junit_args(files)?
     };
     if paths.is_empty() {
         return Ok(None);
@@ -241,6 +244,50 @@ pub(crate) fn read_junit(
         junit.add(&path.display().to_string(), &text);
     }
     Ok(Some(junit))
+}
+
+fn resolve_junit_args(args: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
+    let mut out = Vec::new();
+    for arg in args {
+        let raw = arg.to_string_lossy();
+        if arg.is_dir() {
+            let before = out.len();
+            collect_xml_files(arg, &mut out);
+            if out.len() == before {
+                return Err(format!("directory `{raw}` contains no `.xml` files"));
+            }
+        } else if raw.contains(['*', '?', '[']) {
+            let matches = glob::glob(&raw).map_err(|e| format!("glob `{raw}`: {e}"))?;
+            let before = out.len();
+            for path in matches.flatten().filter(|p| p.is_file()) {
+                out.push(path);
+            }
+            if out.len() == before {
+                return Err(format!("glob `{raw}` matches no file"));
+            }
+        } else {
+            out.push(arg.clone());
+        }
+    }
+    out.sort();
+    out.dedup();
+    Ok(out)
+}
+
+fn collect_xml_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                collect_xml_files(&path, out);
+            } else if path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("xml"))
+            {
+                out.push(path);
+            }
+        }
+    }
 }
 
 fn write_baseline(out: &mut dyn Write, project: &Project) -> Result<u8, String> {
