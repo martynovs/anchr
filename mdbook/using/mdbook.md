@@ -1,6 +1,6 @@
 # mdBook Plugin
 
-`anchr mdbook` is a built-in [mdBook](https://rust-lang.github.io/mdBook/) preprocessor that replaces requirement markers (`#### \`<id>\`` or `r[<id>]`) and their paragraphs with live status cards showing evaluation badges, linked test/proof locations (clickable to your git forge), and architecture owners.
+`anchr mdbook` is a built-in [mdBook](https://rust-lang.github.io/mdBook/) preprocessor that replaces requirement markers (`` #### `<id>` `` or `r[<id>]`) and their paragraphs with live status cards showing evaluation badges, linked test/proof locations (clickable to your git forge), and architecture owners.
 
 #### `cli.mdbook`
 
