@@ -54,7 +54,7 @@ impl Project {
         let at = text
             .find(&needle)
             .unwrap_or_else(|| panic!("no fn {name} in {file}"));
-        let line_start = text[..at].rfind("#[test]").unwrap();
+        let line_start = text.get(..at).and_then(|s| s.rfind("#[test]")).unwrap();
         let mut edited = text.clone();
         edited.insert_str(line_start, &format!("// r[verify {id}]\n"));
         self.write(file, &edited);
@@ -532,7 +532,7 @@ globs = ["web/**/*.test.ts", "e2e/**/*.spec.ts"]
     );
     project.write(
         "docs/req.md",
-        r#"r[web.top]
+        r"r[web.top]
 Top-level bun test.
 
 r[web.nested]
@@ -546,7 +546,7 @@ Playwright login.
 
 r[e2e.bad]
 Playwright failing test.
-"#,
+",
     );
     project.write(
         "web/tests/app.test.ts",
@@ -696,7 +696,7 @@ case-words = ["check_case"]
     );
     project.write(
         "docs/req.md",
-        r#"r[proof.quint]
+        r"r[proof.quint]
 Quint invariant.
 
 r[proof.tla.def]
@@ -716,7 +716,7 @@ MJS brace block.
 
 r[proof.shell]
 Shell case line.
-"#,
+",
     );
     project.write(
         "specs/bank.qnt",
@@ -783,4 +783,17 @@ fn shell_adapter_without_case_words_is_a_config_error() {
     let run = project.anchr(&["check"]);
     assert_eq!(run.code, 2, "{}{}", run.out, run.err);
     assert!(run.err.contains("case-words"), "{}", run.err);
+}
+
+#[test]
+fn baseline_command_reports_error_when_target_is_read_only() {
+    let project = Project::new();
+    project.write("baseline.txt", "");
+    let path = project.dir.path().join("baseline.txt");
+    let mut perms = fs::metadata(&path).unwrap().permissions();
+    perms.set_readonly(true);
+    fs::set_permissions(&path, perms).unwrap();
+    let run = project.anchr(&["baseline"]);
+    assert_eq!(run.code, 2, "{}{}", run.out, run.err);
+    assert!(run.err.contains("cannot write"), "{}", run.err);
 }

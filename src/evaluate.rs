@@ -97,11 +97,18 @@ pub fn evaluate(requirements: &[Requirement], links: &[Link], junit: Option<&Jun
     let mut by_depth = ids;
     by_depth.sort_by_key(|id| std::cmp::Reverse(id.matches('.').count()));
     for id in by_depth {
-        let entry = &entries[id.as_str()];
+        let Some(entry) = entries.get(id.as_str()) else {
+            continue;
+        };
         let own = entry.links.iter().map(|(_, s)| *s);
-        let cases = entry.cases.iter().map(|c| entries[c.as_str()].state);
+        let cases = entry
+            .cases
+            .iter()
+            .filter_map(|c| entries.get(c.as_str()).map(|e| e.state));
         let state = own.chain(cases).min().unwrap_or(State::Unlinked);
-        entries.get_mut(id.as_str()).expect("id of this map").state = state;
+        if let Some(slot) = entries.get_mut(id.as_str()) {
+            slot.state = state;
+        }
     }
     entries.into_values().collect()
 }

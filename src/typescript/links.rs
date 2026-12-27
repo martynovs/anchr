@@ -1,26 +1,44 @@
 //! Links in TypeScript source: `// r[verify <id>]` directly above a `bun test` or Playwright
-//! test case, including cases inside nested `describe` blocks.
+//! test case, including cases inside nested `describe` blocks, parsed with
+//! `tree-sitter-typescript`.
 
-use super::lex::{Line, lex};
+use tree_sitter::{Node, Parser};
+
 use crate::finding::Finding;
 use crate::id;
 use crate::link::{Link, verify_marker};
 
 /// Reads the links of one TypeScript file, `file` relative to the project root.
+///
+/// # Panics
+///
+/// Panics only if the bundled `tree-sitter-typescript` grammar fails to load.
 pub fn scan(file: &str, text: &str) -> (Vec<Link>, Vec<Finding>) {
+    let mut parser = Parser::new();
+    let is_jsx = std::path::Path::new(file)
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("tsx") || ext.eq_ignore_ascii_case("jsx"));
+    let language = if is_jsx {
+        tree_sitter_typescript::LANGUAGE_TSX.into()
+    } else {
+        tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into()
+    };
+    parser
+        .set_language(&language)
+        .expect("tree-sitter-typescript grammar loads");
+    let Some(tree) = parser.parse(text, None) else {
+        return (Vec::new(), Vec::new());
+    };
+
+    let raw_lines: Vec<&str> = text.lines().collect();
     let mut scanner = Scanner {
         file,
+        source: text,
+        raw_lines,
         links: Vec::new(),
         findings: Vec::new(),
-        pending: Vec::new(),
-        open_call: None,
-        paren_depth: 0,
-        describes: Vec::new(),
     };
-    for (index, line) in lex(text).iter().enumerate() {
-        scanner.line(index + 1, line);
-    }
-    scanner.flush("the end of the file, not a test");
+    scanner.walk(tree.root_node());
     scanner.findings.sort();
     (scanner.links, scanner.findings)
 }
@@ -31,166 +49,185 @@ enum CallKind {
     Describe,
 }
 
-struct OpenCall {
-    kind: CallKind,
-    /// The paren depth of the argument list `(` that opened this call.
-    open_depth: usize,
-}
-
 struct Scanner<'a> {
     file: &'a str,
+    source: &'a str,
+    raw_lines: Vec<&'a str>,
     links: Vec<Link>,
     findings: Vec<Finding>,
-    /// Pending `r[verify <id>]` markers above the next declaration: (id, line).
-    pending: Vec<(String, usize)>,
-    /// A `test(` or `describe(` whose string title has not appeared yet (multiline call).
-    open_call: Option<OpenCall>,
-    paren_depth: usize,
-    /// Enclosing `describe` blocks: (title, paren depth at which its argument list opened).
-    describes: Vec<(String, usize)>,
 }
 
 impl Scanner<'_> {
-    fn line(&mut self, number: usize, line: &Line) {
-        for comment in &line.comments {
-            if let Some(id) = verify_marker(comment) {
-                self.marker(number, id, line.code.is_empty());
+    fn walk(&mut self, node: Node<'_>) {
+        if node.kind() == "comment" {
+            self.visit_comment(node);
+            return;
+        }
+        let mut cursor = node.walk();
+        for child in node.children(&mut cursor) {
+            self.walk(child);
+        }
+    }
+
+    fn visit_comment(&mut self, comment: Node<'_>) {
+        let markers = comment_markers(comment, self.source, &self.raw_lines);
+        if markers.is_empty() {
+            return;
+        }
+        let mut valid = Vec::new();
+        for (id, line, own_line) in markers {
+            if !own_line {
+                self.findings.push(Finding::new(
+                    self.file,
+                    line,
+                    format!("`r[verify {id}]` must sit on a line of its own above the test"),
+                ));
+            } else if !id::is_valid(&id) {
+                self.findings.push(Finding::new(
+                    self.file,
+                    line,
+                    format!("malformed requirement id `{id}` in `r[verify {id}]`"),
+                ));
+            } else {
+                valid.push((id, line));
             }
         }
-        if line.code.is_empty() {
-            if line.comments.is_empty() && self.open_call.is_none() {
-                self.flush("a blank line, not a test");
-            }
+        if valid.is_empty() {
             return;
         }
 
-        let mut push_describe: Option<(String, usize)> = None;
+        let mut prev_end_row = comment.end_position().row;
+        let mut sibling = comment.next_sibling();
 
-        if let Some(open) = self.open_call.take() {
-            match parse_string_literal(&line.code) {
-                Some(title) => match open.kind {
-                    CallKind::Test => self.emit_test(&title),
-                    CallKind::Describe => {
-                        self.describes.push((title, open.open_depth));
-                    }
-                },
-                None => {
-                    if open.kind == CallKind::Test {
-                        let shown: String = line.code.chars().take(60).collect();
-                        self.flush(&format!("`{shown}`, not a test with a literal name"));
-                    }
-                }
+        while let Some(node) = sibling {
+            let start_row = node.start_position().row;
+            if has_blank_line(&self.raw_lines, prev_end_row, start_row) {
+                self.report_all(valid, "a blank line, not a test");
+                return;
             }
-            self.track(&line.skeleton, None);
-            return;
-        }
+            if node.kind() == "comment" {
+                prev_end_row = node.end_position().row;
+                sibling = node.next_sibling();
+                continue;
+            }
 
-        if let Some((kind, after_open_paren, open_paren_skel_idx)) =
-            parse_call_head(&line.code, &line.skeleton)
-        {
-            let trimmed_arg = after_open_paren.trim_start();
-            if kind == CallKind::Describe && !self.pending.is_empty() {
-                self.flush("a describe block, not a test");
-            }
-            if trimmed_arg.is_empty() {
-                // Multiline call: title is on a following line.
-                let depth_at_open = self.depth_at(&line.skeleton, open_paren_skel_idx);
-                self.open_call = Some(OpenCall {
-                    kind,
-                    open_depth: depth_at_open,
-                });
-            } else if let Some(title) = parse_string_literal(trimmed_arg) {
+            if let Some(call) = unwrap_call_statement(node)
+                && let Some(kind) = classify_call(call, self.source)
+            {
                 match kind {
-                    CallKind::Test => self.emit_test(&title),
                     CallKind::Describe => {
-                        push_describe = Some((title, open_paren_skel_idx));
+                        self.report_all(valid, "a describe block, not a test");
+                    }
+                    CallKind::Test => {
+                        if let Some(title) = first_string_arg(call, self.source) {
+                            let mut parts = enclosing_describes(call, self.source);
+                            parts.push(title);
+                            let full_name = parts.join(" › ");
+                            for (id, line) in valid {
+                                self.links.push(Link::path_test(
+                                    id, self.file, line, self.file, &full_name,
+                                ));
+                            }
+                        } else {
+                            let shown = first_line_preview(node, self.source);
+                            self.report_all(
+                                valid,
+                                &format!("`{shown}`, not a test with a literal name"),
+                            );
+                        }
                     }
                 }
-            } else if kind == CallKind::Test {
-                let shown: String = line.code.chars().take(60).collect();
-                self.flush(&format!("`{shown}`, not a test with a literal name"));
+                return;
             }
-        } else if !self.pending.is_empty() {
-            let shown: String = line.code.chars().take(60).collect();
-            self.flush(&format!("`{shown}`, not a test"));
-        }
 
-        self.track(&line.skeleton, push_describe);
-    }
-
-    fn marker(&mut self, number: usize, id: &str, own_line: bool) {
-        let message = if !own_line {
-            format!("`r[verify {id}]` must sit on a line of its own above the test")
-        } else if !id::is_valid(id) {
-            format!("malformed requirement id `{id}` in `r[verify {id}]`")
-        } else {
-            self.pending.push((id.to_string(), number));
+            let shown = first_line_preview(node, self.source);
+            self.report_all(valid, &format!("`{shown}`, not a test"));
             return;
+        }
+
+        if has_blank_line(&self.raw_lines, prev_end_row, self.raw_lines.len()) {
+            self.report_all(valid, "a blank line, not a test");
+        } else {
+            self.report_all(valid, "the end of the file, not a test");
+        }
+    }
+
+    fn report_all(&mut self, markers: Vec<(String, usize)>, what: &str) {
+        for (id, line) in markers {
+            self.findings.push(Finding::new(
+                self.file,
+                line,
+                format!("`r[verify {id}]` is above {what}"),
+            ));
+        }
+    }
+}
+
+/// Extracts `(id, 1-based line, is_own_line)` for every `r[verify <id>]` in a JS/TS comment node.
+pub(crate) fn comment_markers(
+    comment: Node<'_>,
+    source: &str,
+    raw_lines: &[&str],
+) -> Vec<(String, usize, bool)> {
+    let Ok(text) = comment.utf8_text(source.as_bytes()) else {
+        return Vec::new();
+    };
+    let start = comment.start_position();
+    let end = comment.end_position();
+
+    if let Some(rest) = text.strip_prefix("//") {
+        let Some(id) = verify_marker(rest.trim()) else {
+            return Vec::new();
         };
-        self.findings.push(Finding::new(self.file, number, message));
+        let own_line = raw_lines
+            .get(start.row)
+            .is_some_and(|l| l.get(..start.column).unwrap_or("").trim().is_empty());
+        return vec![(id.to_string(), start.row + 1, own_line)];
     }
 
-    fn flush(&mut self, what: &str) {
-        for (id, line) in std::mem::take(&mut self.pending) {
-            let message = format!("`r[verify {id}]` is above {what}");
-            self.findings.push(Finding::new(self.file, line, message));
-        }
-    }
-
-    fn emit_test(&mut self, title: &str) {
-        let mut parts: Vec<&str> = self.describes.iter().map(|(t, _)| t.as_str()).collect();
-        parts.push(title);
-        let full_name = parts.join(" › ");
-        for (id, line) in std::mem::take(&mut self.pending) {
-            self.links
-                .push(Link::path_test(id, self.file, line, self.file, &full_name));
-        }
-    }
-
-    /// Computes what `self.paren_depth` will be right after the `(` at byte index `target` in
-    /// `skeleton`.
-    fn depth_at(&self, skeleton: &str, target: usize) -> usize {
-        let mut depth = self.paren_depth;
-        for (idx, c) in skeleton.char_indices() {
-            match c {
-                '(' => depth += 1,
-                ')' => depth = depth.saturating_sub(1),
-                _ => {}
-            }
-            if idx == target {
-                return depth;
+    if let Some(inner) = text.strip_prefix("/*").and_then(|s| s.strip_suffix("*/")) {
+        let mut out = Vec::new();
+        for (offset, raw) in inner.split('\n').enumerate() {
+            let row = start.row + offset;
+            let cleaned = raw.trim().trim_start_matches('*').trim();
+            if let Some(id) = verify_marker(cleaned) {
+                let before_ok = offset > 0
+                    || raw_lines
+                        .get(row)
+                        .is_some_and(|l| l.get(..start.column).unwrap_or("").trim().is_empty());
+                let after_ok = row < end.row
+                    || raw_lines
+                        .get(row)
+                        .is_some_and(|l| l.get(end.column..).unwrap_or("").trim().is_empty());
+                out.push((id.to_string(), row + 1, before_ok && after_ok));
             }
         }
-        depth
+        return out;
     }
 
-    fn track(&mut self, skeleton: &str, push_describe: Option<(String, usize)>) {
-        let mut to_push = push_describe;
-        for (idx, c) in skeleton.char_indices() {
-            match c {
-                '(' => {
-                    self.paren_depth += 1;
-                    if let Some((title, target)) = &to_push
-                        && *target == idx
-                    {
-                        self.describes.push((title.clone(), self.paren_depth));
-                        to_push = None;
-                    }
-                }
-                ')' => {
-                    while self
-                        .describes
-                        .last()
-                        .is_some_and(|(_, at)| *at == self.paren_depth)
-                    {
-                        self.describes.pop();
-                    }
-                    self.paren_depth = self.paren_depth.saturating_sub(1);
-                }
-                _ => {}
-            }
-        }
+    Vec::new()
+}
+
+pub(crate) fn has_blank_line(
+    raw_lines: &[&str],
+    prev_end_row: usize,
+    next_start_row: usize,
+) -> bool {
+    if next_start_row <= prev_end_row + 1 {
+        return false;
     }
+    raw_lines
+        .get(prev_end_row + 1..next_start_row.min(raw_lines.len()))
+        .is_some_and(|slice| slice.iter().any(|l| l.trim().is_empty()))
+}
+
+fn unwrap_call_statement(node: Node<'_>) -> Option<Node<'_>> {
+    let candidate = if node.kind() == "expression_statement" {
+        node.named_child(0)?
+    } else {
+        node
+    };
+    (candidate.kind() == "call_expression").then_some(candidate)
 }
 
 const TEST_MODIFIERS: &[&str] = &[
@@ -217,140 +254,85 @@ const DESCRIBE_MODIFIERS: &[&str] = &[
 
 const CALL_MODIFIERS: &[&str] = &["if", "skipIf"];
 
-/// Parses the start of a `test(...)`, `it(...)`, `describe(...)`, or `test.describe(...)` call
-/// (with optional modifiers). Returns `(kind, rest_of_code_after_open_paren, open_paren_byte_index_in_skeleton)`.
-fn parse_call_head<'a>(code: &'a str, skeleton: &str) -> Option<(CallKind, &'a str, usize)> {
-    let (head, mut rest_code, mut skel_pos) = take_ident(code, 0)?;
-    let mut kind = match head {
-        "test" | "it" => CallKind::Test,
-        "describe" => CallKind::Describe,
-        _ => return None,
-    };
+/// Classifies a `call_expression` as a `Test` call (`test(...)`, `it(...)`, with modifiers) or a
+/// `Describe` call (`describe(...)`, `test.describe(...)`, with modifiers).
+fn classify_call(call: Node<'_>, source: &str) -> Option<CallKind> {
+    let func = call.child_by_field_name("function")?;
+    classify_callee(func, source)
+}
 
-    // Advance past any `.modifier` or `.if(...)` chains.
-    let mut is_first_after_test = head == "test";
-    loop {
-        let trimmed_ws = rest_code.len() - rest_code.trim_start().len();
-        rest_code = &rest_code[trimmed_ws..];
-        skel_pos += trimmed_ws;
-
-        if let Some(after_dot) = rest_code.strip_prefix('.') {
-            skel_pos += 1;
-            let (member, after_member, new_skel_pos) = take_ident(after_dot, skel_pos)?;
-            rest_code = after_member;
-            skel_pos = new_skel_pos;
-
-            if is_first_after_test && member == "describe" {
-                kind = CallKind::Describe;
-                is_first_after_test = false;
-                continue;
+fn classify_callee(node: Node<'_>, source: &str) -> Option<CallKind> {
+    match node.kind() {
+        "identifier" => match node.utf8_text(source.as_bytes()).ok()? {
+            "test" | "it" => Some(CallKind::Test),
+            "describe" => Some(CallKind::Describe),
+            _ => None,
+        },
+        "member_expression" => {
+            let obj = node.child_by_field_name("object")?;
+            let prop = node
+                .child_by_field_name("property")?
+                .utf8_text(source.as_bytes())
+                .ok()?;
+            if obj.kind() == "identifier"
+                && obj.utf8_text(source.as_bytes()).ok() == Some("test")
+                && prop == "describe"
+            {
+                return Some(CallKind::Describe);
             }
-            is_first_after_test = false;
-
-            if CALL_MODIFIERS.contains(&member) {
-                let ws = rest_code.len() - rest_code.trim_start().len();
-                rest_code = &rest_code[ws..];
-                skel_pos += ws;
-                let (after_args, consumed_skel) =
-                    skip_balanced_parens(rest_code, &skeleton[skel_pos..])?;
-                rest_code = after_args;
-                skel_pos += consumed_skel;
-                continue;
-            }
-
-            let allowed = match kind {
+            let base = classify_callee(obj, source)?;
+            let allowed = match base {
                 CallKind::Test => TEST_MODIFIERS,
                 CallKind::Describe => DESCRIBE_MODIFIERS,
             };
-            if allowed.contains(&member) {
-                continue;
-            }
-            return None;
+            allowed.contains(&prop).then_some(base)
         }
-        break;
+        // Conditional call modifiers: `test.if(cond)(...)`, `describe.skipIf(cond)(...)`.
+        "call_expression" => {
+            let inner_fn = node.child_by_field_name("function")?;
+            if inner_fn.kind() != "member_expression" {
+                return None;
+            }
+            let obj = inner_fn.child_by_field_name("object")?;
+            let prop = inner_fn
+                .child_by_field_name("property")?
+                .utf8_text(source.as_bytes())
+                .ok()?;
+            if !CALL_MODIFIERS.contains(&prop) {
+                return None;
+            }
+            classify_callee(obj, source)
+        }
+        _ => None,
     }
-
-    let rest_after_paren = rest_code.strip_prefix('(')?;
-    // Verify `skeleton` has `(` at `skel_pos` (or find it if string literals shifted offsets inside `.if(...)`).
-    if skeleton.as_bytes().get(skel_pos) != Some(&b'(') {
-        return None;
-    }
-    Some((kind, rest_after_paren, skel_pos))
 }
 
-fn take_ident(s: &str, skel_pos: usize) -> Option<(&str, &str, usize)> {
-    let end = s
-        .char_indices()
-        .take_while(|&(i, c)| {
-            if i == 0 {
-                c.is_ascii_alphabetic() || c == '_' || c == '$'
-            } else {
-                c.is_ascii_alphanumeric() || c == '_' || c == '$'
+/// Extracts the first argument of `call` if it is a static string or template literal.
+fn first_string_arg(call: Node<'_>, source: &str) -> Option<String> {
+    let args = call.child_by_field_name("arguments")?;
+    let first = args.named_child(0)?;
+    match first.kind() {
+        "string" => {
+            let text = first.utf8_text(source.as_bytes()).ok()?;
+            unescape_quoted(text)
+        }
+        "template_string" => {
+            // Reject dynamic template literals containing `${...}`.
+            let mut cursor = first.walk();
+            if first
+                .children(&mut cursor)
+                .any(|c| c.kind() == "template_substitution")
+            {
+                return None;
             }
-        })
-        .last()
-        .map(|(i, c)| i + c.len_utf8())?;
-    Some((&s[..end], &s[end..], skel_pos + end))
+            let text = first.utf8_text(source.as_bytes()).ok()?;
+            unescape_quoted(text)
+        }
+        _ => None,
+    }
 }
 
-/// Skips a balanced `(...)` group in both `code` and `skeleton`.
-fn skip_balanced_parens<'a>(code: &'a str, skeleton: &str) -> Option<(&'a str, usize)> {
-    if !code.starts_with('(') || !skeleton.starts_with('(') {
-        return None;
-    }
-    // Find closing `)` in `code` respecting string literals.
-    let mut depth = 0_usize;
-    let mut in_quote: Option<char> = None;
-    let mut escaped = false;
-    let mut code_end = None;
-    for (i, c) in code.char_indices() {
-        if let Some(q) = in_quote {
-            if escaped {
-                escaped = false;
-            } else if c == '\\' {
-                escaped = true;
-            } else if c == q {
-                in_quote = None;
-            }
-            continue;
-        }
-        match c {
-            '"' | '\'' | '`' => in_quote = Some(c),
-            '(' => depth += 1,
-            ')' => {
-                depth -= 1;
-                if depth == 0 {
-                    code_end = Some(i + 1);
-                    break;
-                }
-            }
-            _ => {}
-        }
-    }
-    let code_end = code_end?;
-
-    // Find matching closing `)` in `skeleton` (strings are already empty).
-    let mut sdepth = 0_usize;
-    let mut skel_end = None;
-    for (i, c) in skeleton.char_indices() {
-        match c {
-            '(' => sdepth += 1,
-            ')' => {
-                sdepth -= 1;
-                if sdepth == 0 {
-                    skel_end = Some(i + 1);
-                    break;
-                }
-            }
-            _ => {}
-        }
-    }
-    Some((&code[code_end..], skel_end?))
-}
-
-/// Parses a static string literal (`"..."`, `'...'`, or `` `...` `` without `${`) at the start of
-/// `s`, returning the unescaped string content.
-fn parse_string_literal(s: &str) -> Option<String> {
+fn unescape_quoted(s: &str) -> Option<String> {
     let mut chars = s.chars();
     let quote = chars.next()?;
     if !matches!(quote, '"' | '\'' | '`') {
@@ -375,14 +357,34 @@ fn parse_string_literal(s: &str) -> Option<String> {
             }
         } else if c == quote {
             return Some(out);
-        } else if quote == '`' && c == '$' && chars.clone().next() == Some('{') {
-            // Dynamic template literal — cannot know static test name.
-            return None;
         } else {
             out.push(c);
         }
     }
     None
+}
+
+/// Enclosing `describe(...)` / `test.describe(...)` titles from outermost to innermost.
+fn enclosing_describes(node: Node<'_>, source: &str) -> Vec<String> {
+    let mut titles = Vec::new();
+    let mut current = node.parent();
+    while let Some(parent) = current {
+        if parent.kind() == "call_expression"
+            && classify_call(parent, source) == Some(CallKind::Describe)
+            && let Some(title) = first_string_arg(parent, source)
+        {
+            titles.push(title);
+        }
+        current = parent.parent();
+    }
+    titles.reverse();
+    titles
+}
+
+fn first_line_preview(node: Node<'_>, source: &str) -> String {
+    let text = node.utf8_text(source.as_bytes()).unwrap_or("");
+    let first_line = text.lines().next().unwrap_or("").trim();
+    first_line.chars().take(60).collect()
 }
 
 #[cfg(test)]
@@ -439,6 +441,7 @@ describe("outer", () => {
     // r[verify a.deep]
     test("deep case", async ({ page }) => {
       const x = { a: (1 + 2) };
+      const re = /don't/;
     });
   });
 
@@ -518,6 +521,9 @@ test.describe(
 // r[verify a.two]
 // plain comment
 /* r[verify a.three] */
+/*
+ * r[verify a.four]
+ */
 test("shared", () => {});
 "#;
         let (links, findings) = scan_ts(text);
@@ -528,6 +534,7 @@ test("shared", () => {});
                 link("a.one", "shared"),
                 link("a.two", "shared"),
                 link("a.three", "shared"),
+                link("a.four", "shared"),
             ]
         );
     }
@@ -595,17 +602,25 @@ test("ok", () => {});
         let text = r#"
 describe("outer (v1)", () => {
   // r[verify a.quoted]
-  test("says \"hi\" (ok)", () => {});
+  test("says \"hi\" \n\r\t\\ \' \` \x (ok)", () => {});
+  // r[verify a.not-mod]
+  test.unknown("nope", () => {});
+  // r[verify a.not-call-mod]
+  test.foo(true)("nope", () => {});
+  // r[verify a.iife]
+  foo()("nope", () => {});
+  // r[verify a.paren]
+  (test)("nope", () => {});
 });
 // r[verify a.after]
 test("after", () => {});
 "#;
         let (links, findings) = scan_ts(text);
-        assert!(findings.is_empty(), "{findings:?}");
+        assert_eq!(findings.len(), 4, "{findings:?}");
         assert_eq!(
             links,
             [
-                link("a.quoted", "outer (v1) › says \"hi\" (ok)"),
+                link("a.quoted", "outer (v1) › says \"hi\" \n\r\t\\ ' ` \\x (ok)"),
                 link("a.after", "after"),
             ]
         );

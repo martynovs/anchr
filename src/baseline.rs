@@ -46,7 +46,12 @@ pub fn render(ids: &[String]) -> String {
     let mut sorted = ids.to_vec();
     sorted.sort();
     sorted.dedup();
-    sorted.iter().map(|id| format!("{id}\n")).collect()
+    let mut out = String::new();
+    for id in &sorted {
+        out.push_str(id);
+        out.push('\n');
+    }
+    out
 }
 
 #[cfg(test)]

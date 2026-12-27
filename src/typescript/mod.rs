@@ -1,5 +1,4 @@
 //! The TypeScript adapter: `bun test` and Playwright test cases, including nested `describe`
-//! blocks.
+//! blocks, parsed with `tree-sitter-typescript`.
 
-pub mod lex;
 pub mod links;

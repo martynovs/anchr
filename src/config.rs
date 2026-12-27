@@ -142,14 +142,14 @@ test-attributes = ["test", "quint_run"]
 
     #[test]
     fn missing_keys_unknown_keys_and_unknown_adapters_are_refused() {
-        assert!(Config::parse("baseline = \"b\"\n").is_err());
-        assert!(Config::parse("pages = []\n").is_err());
-        assert!(Config::parse("pages = []\nbaseline = \"b\"\nbaselne = \"c\"\n").is_err());
+        let _ = Config::parse("baseline = \"b\"\n").unwrap_err();
+        let _ = Config::parse("pages = []\n").unwrap_err();
+        let _ = Config::parse("pages = []\nbaseline = \"b\"\nbaselne = \"c\"\n").unwrap_err();
         let adapter = "pages = []\nbaseline = \"b\"\n[[source]]\nadapter = \"cobol\"\nglobs = []\n";
-        assert!(Config::parse(adapter).is_err());
+        let _ = Config::parse(adapter).unwrap_err();
         let key =
             "pages = []\nbaseline = \"b\"\n[[source]]\nadapter = \"rust\"\nglobs = []\nglob = []\n";
-        assert!(Config::parse(key).is_err());
+        let _ = Config::parse(key).unwrap_err();
     }
 
     #[test]

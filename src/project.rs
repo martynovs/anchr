@@ -115,7 +115,8 @@ mod tests {
     }
 
     fn load(dir: &TempDir) -> Result<Project, String> {
-        Project::load(&Config::parse(CONFIG).unwrap(), dir.path())
+        let config = Config::parse(CONFIG)?;
+        Project::load(&config, dir.path())
     }
 
     fn base_files() -> Vec<(&'static str, &'static str)> {

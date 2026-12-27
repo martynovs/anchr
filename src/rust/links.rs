@@ -1,8 +1,10 @@
-//! Links in Rust source: `r[verify <id>]` in a comment directly above a test fn.
+//! Links in Rust source: `r[verify <id>]` in a comment directly above a test fn, parsed with
+//! `tree-sitter-rust`.
 
 use std::path::Path;
 
-use super::lex::{Line, lex};
+use tree_sitter::{Node, Parser};
+
 use super::target::{Located, locate};
 use crate::finding::Finding;
 use crate::id;
@@ -11,30 +13,36 @@ use crate::link::verify_marker;
 
 /// Reads the links of one file, `file` relative to `root`. `attributes` are the paths of the
 /// attributes that make a fn a test: `test`, `tokio::test`.
+///
+/// # Panics
+///
+/// Panics only if the bundled `tree-sitter-rust` grammar fails to load.
 pub fn scan(
     root: &Path,
     file: &str,
     text: &str,
     attributes: &[String],
 ) -> (Vec<Link>, Vec<Finding>) {
+    let mut parser = Parser::new();
+    parser
+        .set_language(&tree_sitter_rust::LANGUAGE.into())
+        .expect("tree-sitter-rust grammar loads");
+    let Some(tree) = parser.parse(text, None) else {
+        return (Vec::new(), Vec::new());
+    };
+
+    let raw_lines: Vec<&str> = text.lines().collect();
     let mut scanner = Scanner {
         root,
         file,
+        source: text,
+        raw_lines,
         attributes,
         links: Vec::new(),
         findings: Vec::new(),
-        pending: Vec::new(),
-        names: Vec::new(),
-        open_attribute: None,
-        depth: 0,
-        modules: Vec::new(),
-        last_mod: None,
         located: None,
     };
-    for (index, line) in lex(text).iter().enumerate() {
-        scanner.line(index + 1, line);
-    }
-    scanner.flush("the end of the file, not a test fn");
+    scanner.walk(tree.root_node());
     scanner.findings.sort();
     (scanner.links, scanner.findings)
 }
@@ -42,124 +50,134 @@ pub fn scan(
 struct Scanner<'a> {
     root: &'a Path,
     file: &'a str,
+    source: &'a str,
+    raw_lines: Vec<&'a str>,
     attributes: &'a [String],
     links: Vec<Link>,
     findings: Vec<Finding>,
-    /// The markers above the declaration the scan has not reached yet: id and line.
-    pending: Vec<(String, usize)>,
-    /// The paths of the attributes above the declaration.
-    names: Vec<String>,
-    /// An attribute that continues on the next line: its text so far and its open brackets.
-    open_attribute: Option<(String, usize)>,
-    depth: usize,
-    /// The inline `mod` blocks the scan is in, each with the brace depth it opened at.
-    modules: Vec<(String, usize)>,
-    last_mod: Option<String>,
     located: Option<Result<Located, String>>,
 }
 
 impl Scanner<'_> {
-    fn line(&mut self, number: usize, line: &Line) {
-        for comment in &line.comments {
-            if let Some(id) = verify_marker(comment) {
-                self.marker(number, id, line.code.is_empty());
+    fn walk(&mut self, node: Node<'_>) {
+        match node.kind() {
+            "line_comment" | "block_comment" => {
+                self.visit_comment(node);
+                return;
             }
+            _ => {}
         }
-        if line.code.is_empty() {
-            if line.comments.is_empty() && self.open_attribute.is_none() {
-                self.flush("a blank line, not a test fn");
-                self.names.clear();
-            }
-            return;
-        }
-        let rest = self.take_attributes(&line.code);
-        if rest.is_empty() {
-            return;
-        }
-        self.declaration(&rest);
-        self.names.clear();
-        self.track(&rest);
-    }
-
-    fn marker(&mut self, number: usize, id: &str, own_line: bool) {
-        let message = if !own_line {
-            format!("`r[verify {id}]` must sit on a line of its own above the test")
-        } else if !id::is_valid(id) {
-            format!("malformed requirement id `{id}` in `r[verify {id}]`")
-        } else {
-            self.pending.push((id.to_string(), number));
-            return;
-        };
-        self.findings.push(Finding::new(self.file, number, message));
-    }
-
-    /// Reports every pending marker as above `what`.
-    fn flush(&mut self, what: &str) {
-        for (id, line) in std::mem::take(&mut self.pending) {
-            let message = format!("`r[verify {id}]` is above {what}");
-            self.findings.push(Finding::new(self.file, line, message));
+        let mut cursor = node.walk();
+        for child in node.children(&mut cursor) {
+            self.walk(child);
         }
     }
 
-    /// Reads the attributes at the start of `code` and returns what follows them.
-    fn take_attributes(&mut self, code: &str) -> String {
-        let mut rest = code.to_string();
-        loop {
-            if self.open_attribute.is_none() && !rest.starts_with("#[") {
-                return rest;
+    fn visit_comment(&mut self, comment: Node<'_>) {
+        let markers = comment_markers(comment, self.source, &self.raw_lines);
+        if markers.is_empty() {
+            return;
+        }
+        let mut valid = Vec::new();
+        for (id, line, own_line) in markers {
+            if !own_line {
+                self.findings.push(Finding::new(
+                    self.file,
+                    line,
+                    format!("`r[verify {id}]` must sit on a line of its own above the test"),
+                ));
+            } else if !id::is_valid(&id) {
+                self.findings.push(Finding::new(
+                    self.file,
+                    line,
+                    format!("malformed requirement id `{id}` in `r[verify {id}]`"),
+                ));
+            } else {
+                valid.push((id, line));
             }
-            let (mut text, mut depth) = self.open_attribute.take().unwrap_or_default();
-            let mut end = None;
-            for (index, c) in rest.char_indices() {
-                text.push(c);
-                match c {
-                    '[' => depth += 1,
-                    ']' => {
-                        depth -= 1;
-                        if depth == 0 {
-                            end = Some(index + 1);
-                            break;
-                        }
+        }
+        if valid.is_empty() {
+            return;
+        }
+
+        // Walk forward through following siblings, collecting outer attributes and skipping
+        // intervening comments, stopping on blank lines or the first non-attribute item.
+        let mut attrs = Vec::new();
+        let mut prev_end_row = comment.end_position().row;
+        let mut sibling = comment.next_sibling();
+
+        while let Some(node) = sibling {
+            let start_row = node.start_position().row;
+            if has_blank_line(&self.raw_lines, prev_end_row, start_row) {
+                self.report_all(valid, "a blank line, not a test fn");
+                return;
+            }
+            match node.kind() {
+                "line_comment" | "block_comment" => {
+                    prev_end_row = node.end_position().row;
+                    sibling = node.next_sibling();
+                }
+                "attribute_item" => {
+                    if let Some(path) = attribute_path(node, self.source) {
+                        attrs.push(path);
                     }
-                    _ => {}
+                    prev_end_row = node.end_position().row;
+                    sibling = node.next_sibling();
+                }
+                "function_item" => {
+                    let name = node
+                        .child_by_field_name("name")
+                        .and_then(|n| n.utf8_text(self.source.as_bytes()).ok())
+                        .unwrap_or("");
+                    if attrs.iter().any(|a| self.attributes.contains(a)) {
+                        self.link_fn(node, name, valid);
+                    } else {
+                        self.report_all(
+                            valid,
+                            &format!("fn `{name}`, which has no test attribute"),
+                        );
+                    }
+                    return;
+                }
+                _ => {
+                    let shown = first_line_preview(node, self.source);
+                    self.report_all(valid, &format!("`{shown}`, not a test fn"));
+                    return;
                 }
             }
-            let Some(end) = end else {
-                self.open_attribute = Some((text, depth));
-                return String::new();
-            };
-            self.names.push(attribute_path(&text));
-            rest = rest[end..].trim().to_string();
+        }
+
+        // No following sibling: check if there is a blank line after the comment before EOF,
+        // otherwise report end of file.
+        if has_blank_line(&self.raw_lines, prev_end_row, self.raw_lines.len()) {
+            self.report_all(valid, "a blank line, not a test fn");
+        } else {
+            self.report_all(valid, "the end of the file, not a test fn");
         }
     }
 
-    fn declaration(&mut self, rest: &str) {
-        if self.pending.is_empty() {
-            return;
-        }
-        match fn_name(rest) {
-            Some(name) if self.names.iter().any(|n| self.attributes.contains(n)) => {
-                self.link(&name)
-            }
-            Some(name) => self.flush(&format!("fn `{name}`, which has no test attribute")),
-            None => {
-                let shown: String = rest.chars().take(60).collect();
-                self.flush(&format!("`{shown}`, not a test fn"));
-            }
+    fn report_all(&mut self, markers: Vec<(String, usize)>, what: &str) {
+        for (id, line) in markers {
+            self.findings.push(Finding::new(
+                self.file,
+                line,
+                format!("`r[verify {id}]` is above {what}"),
+            ));
         }
     }
 
-    fn link(&mut self, name: &str) {
+    fn link_fn(&mut self, fn_node: Node<'_>, fn_name: &str, markers: Vec<(String, usize)>) {
         let located = self
             .located
             .get_or_insert_with(|| locate(self.root, Path::new(self.file)))
             .clone();
-        for (id, line) in std::mem::take(&mut self.pending) {
+        let inline_mods = enclosing_modules(fn_node, self.source);
+        for (id, line) in markers {
             match &located {
                 Ok(found) => {
                     let mut path = found.modules.clone();
-                    path.extend(self.modules.iter().map(|(module, _)| module.clone()));
-                    path.push(name.to_string());
+                    path.extend(inline_mods.iter().cloned());
+                    path.push(fn_name.to_string());
                     self.links.push(Link::test(
                         id,
                         self.file,
@@ -168,75 +186,116 @@ impl Scanner<'_> {
                         path.join("::"),
                     ));
                 }
-                Err(message) => self
-                    .findings
-                    .push(Finding::new(self.file, line, message.clone())),
-            }
-        }
-    }
-
-    /// Follows the braces of a code line, and with them the inline modules the scan is in.
-    fn track(&mut self, code: &str) {
-        let spaced = code
-            .replace('{', " { ")
-            .replace('}', " } ")
-            .replace(';', " ; ");
-        let mut previous = "";
-        for token in spaced.split_whitespace() {
-            match token {
-                "{" => {
-                    self.depth += 1;
-                    if let Some(module) = self.last_mod.take() {
-                        self.modules.push((module, self.depth));
-                    }
+                Err(message) => {
+                    self.findings
+                        .push(Finding::new(self.file, line, message.clone()));
                 }
-                "}" => {
-                    if self.modules.last().is_some_and(|(_, at)| *at == self.depth) {
-                        self.modules.pop();
-                    }
-                    self.depth = self.depth.saturating_sub(1);
-                }
-                ";" => self.last_mod = None,
-                _ if previous == "mod" => self.last_mod = Some(token.to_string()),
-                _ => {}
             }
-            previous = token;
         }
     }
 }
 
-/// `tokio::test` of `#[tokio::test(flavor = "multi_thread")]`.
-fn attribute_path(text: &str) -> String {
-    let inner = text.strip_prefix("#[").unwrap_or(text);
-    inner
-        .chars()
-        .take_while(|c| c.is_alphanumeric() || *c == ':' || *c == '_')
-        .collect()
-}
+/// Extracts `(id, 1-based line, is_own_line)` for every `r[verify <id>]` in a comment node.
+fn comment_markers(
+    comment: Node<'_>,
+    source: &str,
+    raw_lines: &[&str],
+) -> Vec<(String, usize, bool)> {
+    let Ok(text) = comment.utf8_text(source.as_bytes()) else {
+        return Vec::new();
+    };
+    let start = comment.start_position();
+    let end = comment.end_position();
 
-/// The name of the fn a declaration line opens, after its visibility and qualifiers.
-fn fn_name(declaration: &str) -> Option<String> {
-    let mut words = declaration.split_whitespace();
-    while let Some(word) = words.next() {
-        match word {
-            "fn" => {
-                let name: String = words
-                    .next()?
-                    .chars()
-                    .take_while(|c| c.is_alphanumeric() || *c == '_')
-                    .collect();
-                return (!name.is_empty()).then_some(name);
-            }
-            "async" | "unsafe" | "const" | "extern" | "\"\"" => {}
-            _ if word.starts_with("pub") => {
-                if word.contains('(') && !word.contains(')') {
-                    words.by_ref().find(|w| w.contains(')'));
-                }
-            }
-            _ => return None,
+    if comment.kind() == "line_comment" {
+        let body = text
+            .strip_prefix("//")
+            .unwrap_or(text)
+            .strip_prefix(['/', '!'])
+            .unwrap_or_else(|| text.strip_prefix("//").unwrap_or(text))
+            .trim();
+        let Some(id) = verify_marker(body) else {
+            return Vec::new();
+        };
+        let own_line = raw_lines
+            .get(start.row)
+            .is_some_and(|l| l.get(..start.column).unwrap_or("").trim().is_empty());
+        return vec![(id.to_string(), start.row + 1, own_line)];
+    }
+
+    // Block comment `/* ... */`
+    let inner = text
+        .strip_prefix("/*")
+        .unwrap_or(text)
+        .strip_suffix("*/")
+        .unwrap_or(text);
+    let mut out = Vec::new();
+    for (offset, raw) in inner.split('\n').enumerate() {
+        let row = start.row + offset;
+        let cleaned = raw.trim().trim_start_matches(['*', '!']).trim();
+        if let Some(id) = verify_marker(cleaned) {
+            let before_ok = offset > 0
+                || raw_lines
+                    .get(row)
+                    .is_some_and(|l| l.get(..start.column).unwrap_or("").trim().is_empty());
+            let after_ok = row < end.row
+                || raw_lines
+                    .get(row)
+                    .is_some_and(|l| l.get(end.column..).unwrap_or("").trim().is_empty());
+            out.push((id.to_string(), row + 1, before_ok && after_ok));
         }
     }
-    None
+    out
+}
+
+/// Whether there is any blank line strictly between `prev_end_row` and `next_start_row`.
+fn has_blank_line(raw_lines: &[&str], prev_end_row: usize, next_start_row: usize) -> bool {
+    if next_start_row <= prev_end_row + 1 {
+        return false;
+    }
+    raw_lines
+        .get(prev_end_row + 1..next_start_row.min(raw_lines.len()))
+        .is_some_and(|slice| slice.iter().any(|l| l.trim().is_empty()))
+}
+
+/// Extracts the attribute path from an `attribute_item` node (e.g. `tokio::test` from
+/// `#[tokio::test(flavor = "multi_thread")]`).
+fn attribute_path(attr_item: Node<'_>, source: &str) -> Option<String> {
+    let mut cursor = attr_item.walk();
+    let attr = attr_item
+        .children(&mut cursor)
+        .find(|c| c.kind() == "attribute")?;
+    let first = attr.named_child(0)?;
+    match first.kind() {
+        "identifier" | "scoped_identifier" => {
+            first.utf8_text(source.as_bytes()).ok().map(str::to_string)
+        }
+        _ => None,
+    }
+}
+
+/// The enclosing inline `mod <name> { ... }` names from outermost to innermost.
+fn enclosing_modules(node: Node<'_>, source: &str) -> Vec<String> {
+    let mut mods = Vec::new();
+    let mut current = node.parent();
+    while let Some(parent) = current {
+        if parent.kind() == "mod_item"
+            && let Some(name) = parent
+                .child_by_field_name("name")
+                .and_then(|n| n.utf8_text(source.as_bytes()).ok())
+        {
+            mods.push(name.to_string());
+        }
+        current = parent.parent();
+    }
+    mods.reverse();
+    mods
+}
+
+fn first_line_preview(node: Node<'_>, source: &str) -> String {
+    let text = node.utf8_text(source.as_bytes()).unwrap_or("");
+    let first_line = text.lines().next().unwrap_or("").trim();
+    first_line.chars().take(60).collect()
 }
 
 #[cfg(test)]
@@ -349,9 +408,10 @@ mod tests {
     }
 
     #[test]
-    fn braces_in_strings_and_chars_do_not_move_the_module() {
-        let text = "mod m {\n    fn f() { let s = \"}}}\"; let c = '}'; }\n    // r[verify a]\n    #[test]\n    fn t() {}\n}\n";
-        let (links, _) = scan_test(text);
+    fn strings_c_strings_and_escaped_chars_do_not_confuse_the_ast() {
+        let text = "mod m {\n    fn f() {\n        let s = \"}}}\";\n        let c = '\\'';\n        let cs = c\"// r[verify nope] }\";\n        let rcs = cr#\"// r[verify nope2] }\"#;\n    }\n    // r[verify a]\n    #[test]\n    fn t() {}\n}\n";
+        let (links, findings) = scan_test(text);
+        assert!(findings.is_empty(), "{findings:?}");
         assert_eq!(links, [link("a", "p::t m::t")]);
     }
 
@@ -403,7 +463,7 @@ mod tests {
         assert!(links.is_empty());
         assert_eq!(
             findings,
-            ["tests/t.rs:1: `r[verify a]` is above `const S: &str = \"\";`, not a test fn"]
+            ["tests/t.rs:1: `r[verify a]` is above `const S: &str = \"x\";`, not a test fn"]
         );
     }
 

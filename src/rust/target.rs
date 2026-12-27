@@ -6,8 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
-
-use super::lex::lex;
+use tree_sitter::{Node, Parser};
 
 /// Where nextest files the tests of a source file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -218,17 +217,37 @@ fn modules(below: &Path) -> Vec<String> {
     parts
 }
 
-/// Whether the file at `root_file` holds `mod <name>;` in its code.
+/// Whether the file at `root_file` holds an external `mod <name>;` declaration in its AST.
 fn declares_mod(root_file: &Path, name: &str) -> bool {
     let Ok(text) = fs::read_to_string(root_file) else {
         return false;
     };
-    let code: String = lex(&text).iter().map(|l| format!("{} ", l.code)).collect();
-    let spaced = code.replace(';', " ; ");
-    let words: Vec<&str> = spaced.split_whitespace().collect();
-    words
-        .windows(3)
-        .any(|w| w[0] == "mod" && w[1] == name && w[2] == ";")
+    let mut parser = Parser::new();
+    parser
+        .set_language(&tree_sitter_rust::LANGUAGE.into())
+        .expect("tree-sitter-rust grammar loads");
+    parser
+        .parse(&text, None)
+        .is_some_and(|tree| has_external_mod(tree.root_node(), &text, name))
+}
+
+fn has_external_mod(node: Node<'_>, source: &str, name: &str) -> bool {
+    if node.kind() == "mod_item"
+        && node.child_by_field_name("body").is_none()
+        && node
+            .child_by_field_name("name")
+            .and_then(|n| n.utf8_text(source.as_bytes()).ok())
+            == Some(name)
+    {
+        return true;
+    }
+    let mut cursor = node.walk();
+    for child in node.children(&mut cursor) {
+        if has_external_mod(child, source, name) {
+            return true;
+        }
+    }
+    false
 }
 
 #[cfg(test)]
@@ -251,6 +270,10 @@ mod tests {
         locate(dir.path(), Path::new(file)).map(|l| (l.binary, l.modules.join("::")))
     }
 
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "matches `at(...)` return type in assertions"
+    )]
     fn pair(binary: &str, modules: &str) -> Result<(String, String), String> {
         Ok((binary.to_string(), modules.to_string()))
     }
@@ -375,7 +398,7 @@ mod tests {
         assert_eq!(at(&dir, "src/a.rs"), pair("p", "a"));
         assert_eq!(at(&dir, "src/main.rs"), pair("p::bin/p", ""));
         assert_eq!(at(&dir, "src/tool/b.rs"), pair("p::bin/tool", "b"));
-        assert!(at(&dir, "src/bin/ignored.rs").is_err());
+        let _ = at(&dir, "src/bin/ignored.rs").unwrap_err();
     }
 
     #[test]
@@ -391,7 +414,7 @@ mod tests {
         ]);
         assert_eq!(at(&dir, "tests/named.rs"), pair("p::named", ""));
         assert_eq!(at(&dir, "tests/x.rs"), pair("p::named", "x"));
-        assert!(at(&dir, "tests/other.rs").is_err());
+        let _ = at(&dir, "tests/other.rs").unwrap_err();
     }
 
     #[test]
@@ -403,7 +426,7 @@ mod tests {
             ("tests/notes.txt", ""),
         ]);
         assert_eq!(at(&dir, "tests/helpers/mod.rs"), pair("p::one", "helpers"));
-        assert!(at(&dir, "tests/notes.txt").is_err());
+        let _ = at(&dir, "tests/notes.txt").unwrap_err();
     }
 
     #[test]
@@ -413,6 +436,6 @@ mod tests {
             ("tests/main.rs", "// mod probe;\nlet s = \"mod probe;\";\n"),
             ("tests/probe.rs", ""),
         ]);
-        assert!(at(&dir, "tests/probe.rs").is_err());
+        let _ = at(&dir, "tests/probe.rs").unwrap_err();
     }
 }

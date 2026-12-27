@@ -78,7 +78,7 @@ fn opens(line: &str) -> Option<(char, usize)> {
 
 fn closes(line: &str, (fence_char, length): (char, usize)) -> bool {
     let run = line.chars().take_while(|c| *c == fence_char).count();
-    run >= length && line[run..].trim().is_empty()
+    run >= length && line.get(run..).is_some_and(|rest| rest.trim().is_empty())
 }
 
 #[cfg(test)]

@@ -339,4 +339,4 @@ These are choices, not requirements. Each is a line to change if a project needs
 
 ## Not yet in anchr
 
-Adapters for C#; reading a LikeC4 export for requirements an architecture element carries; tree-sitter parsing, where a language's line scan fails a case.
+Adapters for C#; reading a LikeC4 export for requirements an architecture element carries.

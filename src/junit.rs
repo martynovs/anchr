@@ -97,8 +97,11 @@ fn outcome_of(outcomes: &[Outcome]) -> Lookup {
 fn path_suffixes(path: &str) -> Vec<&str> {
     let mut out = vec![path];
     for (idx, c) in path.char_indices() {
-        if c == '/' && idx + 1 < path.len() {
-            out.push(&path[idx + 1..]);
+        if c == '/'
+            && let Some(suffix) = path.get(idx + 1..)
+            && !suffix.is_empty()
+        {
+            out.push(suffix);
         }
     }
     out
@@ -118,7 +121,7 @@ fn attribute(element: &BytesStart<'_>, name: &str) -> Option<String> {
         .and_then(|a| {
             a.normalized_value(quick_xml::XmlVersion::Implicit1_0)
                 .ok()
-                .map(|v| v.into_owned())
+                .map(std::borrow::Cow::into_owned)
         })
 }
 
@@ -127,7 +130,7 @@ struct Parser {
     file: File,
     /// The names of the `testsuite` elements around the reader.
     suites: Vec<String>,
-    /// The open testcase: (nearest_suite, name, outcome).
+    /// The open `testcase`: `(nearest_suite, name, outcome)`.
     case: Option<(String, String, Outcome)>,
     root_seen: bool,
 }
@@ -188,12 +191,14 @@ impl Parser {
                     }
                     // Nested `<testsuite>` (e.g. bun test's file -> describe -> describe -> case):
                     // also index under the outermost suite with nested suite names joined by ` › `.
-                    if self.suites.len() > 1 {
-                        let outer = self.suites[0].clone();
-                        let mut parts: Vec<&str> =
-                            self.suites[1..].iter().map(String::as_str).collect();
+                    if let Some((outer, nested)) = self.suites.split_first()
+                        && !nested.is_empty()
+                    {
+                        let mut parts: Vec<&str> = nested.iter().map(String::as_str).collect();
                         parts.push(&case_name);
-                        self.file.cases.push(((outer, parts.join(" › ")), outcome));
+                        self.file
+                            .cases
+                            .push(((outer.clone(), parts.join(" › ")), outcome));
                     }
                 }
             }

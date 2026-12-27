@@ -66,18 +66,18 @@ where
         Ok(cli) => cli,
         Err(e) => {
             let usage_error = e.use_stderr();
-            let _ = if usage_error {
+            drop(if usage_error {
                 write!(err, "{e}")
             } else {
                 write!(out, "{e}")
-            };
+            });
             return if usage_error { 2 } else { 0 };
         }
     };
     match execute(&cli, out) {
         Ok(code) => code,
         Err(message) => {
-            let _ = writeln!(err, "anchr: error: {message}");
+            drop(writeln!(err, "anchr: error: {message}"));
             2
         }
     }
@@ -97,7 +97,7 @@ fn execute(cli: &Cli, out: &mut dyn Write) -> Result<u8, String> {
             } else {
                 report::text(&entries)
             };
-            let _ = write!(out, "{text}");
+            drop(write!(out, "{text}"));
             Ok(0)
         }
         Command::Baseline => write_baseline(out, &project),
@@ -106,7 +106,7 @@ fn execute(cli: &Cli, out: &mut dyn Write) -> Result<u8, String> {
 
 fn print_findings(out: &mut dyn Write, findings: &[Finding]) -> u8 {
     for finding in findings {
-        let _ = writeln!(out, "{finding}");
+        drop(writeln!(out, "{finding}"));
     }
     u8::from(!findings.is_empty())
 }
@@ -136,7 +136,7 @@ fn evidence(
     }
     findings.sort();
     let code = print_findings(out, &findings);
-    let _ = writeln!(out, "{}", Counts::of(&entries));
+    drop(writeln!(out, "{}", Counts::of(&entries)));
     Ok(code)
 }
 
@@ -182,11 +182,11 @@ fn write_baseline(out: &mut dyn Write, project: &Project) -> Result<u8, String> 
     }
     fs::write(&project.baseline_path, baseline::render(&ids))
         .map_err(|e| format!("cannot write {}: {e}", project.baseline_path.display()))?;
-    let _ = writeln!(
+    drop(writeln!(
         out,
         "baseline: {} requirements in {}",
         ids.len(),
         project.baseline.file
-    );
+    ));
     Ok(0)
 }

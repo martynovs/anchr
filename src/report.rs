@@ -7,8 +7,12 @@ use serde::Serialize;
 
 use crate::evaluate::{Counts, Entry, State};
 
-/// The report in the order of its lines: the five counts, then one line per requirement that is
+/// The report in the order of its lines: the six counts, then one line per requirement that is
 /// not satisfied, a case's or a parent's included, each followed by its links that are not.
+#[expect(
+    clippy::let_underscore_must_use,
+    reason = "writing to a String via fmt::Write is infallible"
+)]
 pub fn text(entries: &[Entry]) -> String {
     let counts = Counts::of(entries);
     let mut out = String::new();
@@ -71,6 +75,10 @@ struct Test<'a> {
 }
 
 /// The report as JSON: `counts`, and every requirement in id order with its links.
+///
+/// # Panics
+///
+/// Never panics in practice; `Report` is always serialisable to JSON.
 pub fn json(entries: &[Entry]) -> String {
     let report = Report {
         counts: Counts::of(entries),
