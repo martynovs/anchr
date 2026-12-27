@@ -2,7 +2,17 @@
 
 `anchr` is a read-only verification pipeline: it never executes test suites, invokes compilers, or mutates source code. Instead, it reads three inputs — Markdown specification pages, source/proof files parsed with `tree-sitter`, and JUnit XML reports produced locally or in CI — and turns them into check findings, CLI/JSON reports, standalone HTML previews, and mdBook requirement cards.
 
-The model lives in [architecture/anchr.c4](https://github.com/martynovs/anchr/blob/main/architecture/anchr.c4) (LikeC4). `anchr` dogfoods its own `.c4` adapter on that file so every requirement in this book carries an `owner:` tag pointing to the component responsible for it, and `anchr check` fails if the model ever drifts from the documented requirements.
+The model lives in [architecture/anchr.c4](https://github.com/martynovs/anchr/blob/main/architecture/anchr.c4) (LikeC4). Each component declares the requirement IDs it is responsible for, for example:
+
+```likec4
+adapters = component 'Tree-Sitter Adapters' {
+  metadata {
+    requirements ['adapter.rust.links', 'adapter.csharp.links']
+  }
+}
+```
+
+Because `anchr.toml` includes `"architecture/**/*.c4"` in `sources`, `anchr` parses that file directly with `tree-sitter-likec4`. Every requirement card in this book (such as [`adapter.rust.links`](../adapters/rust.md#adapter.rust.links)) then shows `owner: anchr.adapters`, `anchr report` lists the owning component alongside any unlinked or failing requirement, and `anchr check` fails if the `.c4` model ever references a renamed or deleted requirement ID.
 
 Developers and agents author requirements in Markdown pages and place `r[verify <id>]` markers above the tests or proofs that back them. CI pipelines run the real test suites (`cargo-nextest`, `dotnet test`, `bun test`, Playwright) and upload JUnit XML artifacts. `anchr` reads those artifacts directly — locally or downloaded from a specific branch in CI — and links every reported test location back to the configured Git forge.
 
