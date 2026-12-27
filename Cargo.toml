@@ -4,6 +4,7 @@ version = "1.0.0"
 edition = "2024"
 description = "Links requirements in Markdown pages to the tests that prove them, and reads the runner's JUnit"
 repository = "https://github.com/martynovs/anchr"
+license = "MIT"
 exclude = ["/tests/fixtures", "/tmp"]
 
 [dependencies]
