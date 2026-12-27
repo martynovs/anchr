@@ -100,15 +100,37 @@ large-files:
             | awk '{printf "  %6s lines  %7.1f KB  %s\n",$1,$2/1024,$3}'
     fi
 
-# Build the mdBook into tmp/mdbook using the local anchr binary.
-mdbook dest="tmp/mdbook":
-    cargo build --quiet
-    PATH="$(pwd)/target/debug:$PATH" mdbook build mdbook --dest-dir "$(pwd)/{{ dest }}"
+# Download the JUnit XML artifact from the latest completed GitHub CI run on main.
+ci-junit dest="tmp/ci-junit":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    rm -rf "{{ dest }}" && mkdir -p "{{ dest }}"
+    run_id=$(gh run list --workflow ci.yml --branch main --status completed --limit 1 --json databaseId --jq '.[0].databaseId')
+    if [ -z "$run_id" ] || [ "$run_id" = "null" ]; then
+        echo "error: no completed ci.yml run found on main" >&2
+        exit 1
+    fi
+    gh run download "$run_id" --name junit --dir "{{ dest }}"
 
-# Serve the mdBook locally for review.
-mdbook-serve:
+# Build the mdBook into tmp/mdbook using real JUnit XML from the latest GitHub CI run.
+mdbook dest="tmp/mdbook":
+    #!/usr/bin/env bash
+    set -euo pipefail
     cargo build --quiet
-    PATH="$(pwd)/target/debug:$PATH" mdbook serve mdbook --open
+    just ci-junit tmp/ci-junit
+    PATH="$(pwd)/target/debug:$PATH" \
+        MDBOOK_PREPROCESSOR__ANCHR__COMMAND="anchr mdbook --junit $(pwd)/tmp/ci-junit" \
+        mdbook build mdbook --dest-dir "$(pwd)/{{ dest }}"
+
+# Serve the mdBook locally using real JUnit XML from the latest GitHub CI run.
+mdbook-serve:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cargo build --quiet
+    just ci-junit tmp/ci-junit
+    PATH="$(pwd)/target/debug:$PATH" \
+        MDBOOK_PREPROCESSOR__ANCHR__COMMAND="anchr mdbook --junit $(pwd)/tmp/ci-junit" \
+        mdbook serve mdbook --open
 
 # Clear temporary files from ./tmp.
 tmp:
