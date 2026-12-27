@@ -856,6 +856,12 @@ fn mdbook_preprocessor_supports_html_and_transforms_chapters() {
     project.link("src/lib.rs", "unit_in_lib", "backend.unit");
 
     assert_eq!(project.anchr(&["mdbook", "supports", "html"]).code, 0);
+    assert_eq!(
+        project
+            .anchr(&["mdbook", "--junit", "junit.xml", "supports", "html"])
+            .code,
+        0
+    );
     assert_eq!(project.anchr(&["mdbook", "supports", "pdf"]).code, 1);
 
     let root = project.dir.path().to_str().unwrap();

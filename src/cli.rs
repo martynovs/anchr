@@ -67,8 +67,8 @@ enum Command {
     },
     /// Run as an mdBook preprocessor (`[preprocessor.anchr] command = "anchr mdbook"`).
     Mdbook {
-        /// Optional JUnit files, directories, or globs overriding config.
-        #[arg(long, num_args = 1.., action = clap::ArgAction::Append)]
+        /// Optional JUnit file, directory, or glob overriding config (repeatable).
+        #[arg(long, action = clap::ArgAction::Append)]
         junit: Vec<PathBuf>,
         /// Optional mdBook subcommand (`supports <renderer>`).
         #[command(subcommand)]
