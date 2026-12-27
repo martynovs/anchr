@@ -1,5 +1,7 @@
 # Architecture
 
+> Explore the [interactive LikeC4 viewer](../c4/) directly in the browser (or run `just architecture ui` locally).
+
 `anchr` is a read-only verification pipeline: it never executes test suites, invokes compilers, or mutates source code. Instead, it reads three inputs — Markdown specification pages, source/proof files parsed with `tree-sitter`, and JUnit XML reports produced locally or in CI — and turns them into check findings, CLI/JSON reports, standalone HTML previews, and mdBook requirement cards.
 
 The model lives in [architecture/anchr.c4](https://github.com/martynovs/anchr/blob/main/architecture/anchr.c4) (LikeC4). Each component declares the requirement IDs it is responsible for, for example:
@@ -91,4 +93,4 @@ graph LR
 ```
 <!-- generated:end architecture-components -->
 
-Both diagrams are generated from [architecture/anchr.c4](https://github.com/martynovs/anchr/blob/main/architecture/anchr.c4) via `just architecture` (`likec4 validate` + `likec4 gen mermaid`) and rendered offline in this book by `mdbook-pele`. You can also explore the [interactive LikeC4 viewer](../c4/) directly in the browser, run `just architecture check` to verify the blocks are up to date, or run `just architecture ui` locally.
+Both diagrams are generated from [architecture/anchr.c4](https://github.com/martynovs/anchr/blob/main/architecture/anchr.c4) via `just architecture` (`likec4 validate` + `likec4 gen mermaid`) and rendered offline in this book by `mdbook-pele`. Run `just architecture check` to verify the blocks are up to date.
