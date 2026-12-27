@@ -1,3 +1,4 @@
+pub mod adapters;
 pub mod baseline;
 pub mod check;
 pub mod cli;
@@ -9,7 +10,4 @@ pub mod junit;
 pub mod link;
 pub mod pages;
 pub mod project;
-pub mod recorded;
 pub mod report;
-pub mod rust;
-pub mod typescript;

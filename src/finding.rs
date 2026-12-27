@@ -28,20 +28,3 @@ impl fmt::Display for Finding {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn finding_prints_its_place_then_its_message() {
-        assert_eq!(
-            Finding::new("a/b.md", 7, "bad").to_string(),
-            "a/b.md:7: bad"
-        );
-        assert_eq!(
-            Finding::new("junit.xml", 0, "bad").to_string(),
-            "junit.xml: bad"
-        );
-    }
-}

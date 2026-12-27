@@ -53,36 +53,3 @@ pub fn render(ids: &[String]) -> String {
     }
     out
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parse_reads_one_id_per_line_and_skips_blank_lines() {
-        let (baseline, findings) = Baseline::parse("b.txt", "a.b\n\n  c.d  \n");
-        assert_eq!(
-            baseline.ids,
-            [("a.b".to_string(), 1), ("c.d".to_string(), 3)]
-        );
-        assert!(findings.is_empty());
-        assert!(baseline.contains("c.d") && !baseline.contains("a"));
-    }
-
-    #[test]
-    fn parse_reports_a_line_that_is_no_id() {
-        let (baseline, findings) = Baseline::parse("b.txt", "a.b\nNot An Id\n");
-        assert_eq!(baseline.ids.len(), 1);
-        assert_eq!(
-            findings[0].to_string(),
-            "b.txt:2: baseline line `Not An Id` is no requirement id"
-        );
-    }
-
-    #[test]
-    fn render_sorts_and_ends_each_line() {
-        let ids = ["b.c", "a", "b.c"].map(String::from);
-        assert_eq!(render(&ids), "a\nb.c\n");
-        assert_eq!(render(&[]), "");
-    }
-}

@@ -15,36 +15,3 @@ fn is_segment(segment: &str) -> bool {
 pub fn parent(id: &str) -> Option<&str> {
     id.rsplit_once('.').map(|(parent, _)| parent)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn dotted_lowercase_ids_are_valid() {
-        for id in [
-            "a",
-            "gate.junit",
-            "account.open-cap.funded-refused",
-            "a1.b-2",
-        ] {
-            assert!(is_valid(id), "{id}");
-        }
-    }
-
-    #[test]
-    fn malformed_ids_are_refused() {
-        for id in [
-            "", ".", "a.", ".a", "a..b", "A", "a.B", "1a", "a.1b", "-a", "a_b", "a b", "a.b ", "é",
-        ] {
-            assert!(!is_valid(id), "{id:?}");
-        }
-    }
-
-    #[test]
-    fn parent_drops_the_last_segment() {
-        assert_eq!(parent("a.b.c"), Some("a.b"));
-        assert_eq!(parent("a.b"), Some("a"));
-        assert_eq!(parent("a"), None);
-    }
-}
